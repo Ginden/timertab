@@ -31,6 +31,7 @@ That means two configs for the same user do not prune each other's units as long
 ## Auto-Commit Scope
 
 Auto-commit is tied to the resolved config path, not the current working directory.
+For a symlinked config, it follows the target file and uses the target's repository.
 
 Behavior:
 
@@ -47,6 +48,8 @@ If `git` is missing or Git operations fail, edit/apply still succeeds and the fa
 ## Locking and File Permissions
 
 Mutating commands take a non-blocking `<config>.lock` next to the resolved config file.
+For symlinked configs, the lock is next to the target file, so accesses through
+different paths to the same target share one lock.
 If another timertab edit/apply/import/add/remove-style operation is already active for
 that config, the second command fails instead of waiting and risking a lost update.
 

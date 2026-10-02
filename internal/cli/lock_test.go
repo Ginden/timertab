@@ -53,3 +53,29 @@ func TestWithConfigLockRejectsConcurrentOperation(t *testing.T) {
 		t.Fatalf("withConfigLock() error = %v", err)
 	}
 }
+
+func TestWithConfigLockSharesLockWithSymlinkTarget(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "actual.yaml")
+	if err := os.WriteFile(target, []byte("version: 1\njobs: []\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "timertab.yaml")
+	if err := os.Symlink(target, alias); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, paths := range [][2]string{{target, alias}, {alias, target}} {
+		if err := withConfigLock(paths[0], func() error {
+			returnErr := withConfigLock(paths[1], func() error {
+				t.Fatal("concurrent operation entered through another path to the same config")
+				return nil
+			})
+			if returnErr == nil {
+				t.Fatal("expected config lock contention")
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

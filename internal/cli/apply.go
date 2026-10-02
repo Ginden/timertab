@@ -47,10 +47,11 @@ type applyReport struct {
 	DaemonLabel    string
 }
 
-type timerRuntimeState struct {
-	Missing       bool
-	UnitFileState string
-	ActiveState   string
+type unitRuntimeState struct {
+	Missing          bool
+	UnitFileState    string
+	ActiveState      string
+	NeedDaemonReload bool
 }
 
 func applyEditedConfig(ctx context.Context, cfg *config.File) (applyReport, error) {
@@ -101,12 +102,12 @@ func applyEditedConfig(ctx context.Context, cfg *config.File) (applyReport, erro
 		return applyReport{}, fmt.Errorf("reconcile apply: %w", err)
 	}
 
-	timerStates, err := discoverTimerRuntimeStates(ctx, scope, plan)
+	unitStates, err := discoverUnitRuntimeStates(ctx, scope, plan)
 	if err != nil {
 		return applyReport{}, err
 	}
 
-	systemctlPlan := buildSystemctlPlan(desiredState, plan, timerStates)
+	systemctlPlan := buildSystemctlPlan(desiredState, plan, unitStates)
 	progress.PrintfLevel(ctx, 2, "timertab: applying systemd manager operations")
 	if err := systemctl.RunPlan(ctx, executor, systemctlPlan); err != nil {
 		return applyReport{}, err
@@ -255,39 +256,33 @@ func discoverExistingUnits(unitDir string, targetUID uint32, instanceID string) 
 	return existing, nil
 }
 
-func discoverTimerRuntimeStates(ctx context.Context, scope systemctl.Scope, plan reconcile.Plan) (map[string]timerRuntimeState, error) {
-	timerNames := make([]string, 0, len(plan.Keep)+len(plan.Update))
+func discoverUnitRuntimeStates(ctx context.Context, scope systemctl.Scope, plan reconcile.Plan) (map[string]unitRuntimeState, error) {
+	unitNames := append([]string(nil), plan.Keep...)
 	for _, unit := range plan.Update {
-		if strings.HasSuffix(unit.Name, ".timer") {
-			timerNames = append(timerNames, unit.Name)
-		}
-	}
-	for _, unitName := range plan.Keep {
-		if strings.HasSuffix(unitName, ".timer") {
-			timerNames = append(timerNames, unitName)
-		}
+		unitNames = append(unitNames, unit.Name)
 	}
 
-	timerNames = sortedUniqueStrings(timerNames)
-	states := make(map[string]timerRuntimeState, len(timerNames))
-	for _, timerName := range timerNames {
-		props, missing, err := showUnitProperties(ctx, scope, timerName, "UnitFileState", "ActiveState")
+	unitNames = sortedUniqueStrings(unitNames)
+	states := make(map[string]unitRuntimeState, len(unitNames))
+	for _, unitName := range unitNames {
+		props, missing, err := showUnitProperties(ctx, scope, unitName, "UnitFileState", "ActiveState", "NeedDaemonReload")
 		if err != nil {
-			return nil, fmt.Errorf("inspect timer state for %q: %w", timerName, err)
+			return nil, fmt.Errorf("inspect unit state for %q: %w", unitName, err)
 		}
 
-		state := timerRuntimeState{Missing: missing}
+		state := unitRuntimeState{Missing: missing}
 		if !missing {
 			state.UnitFileState = strings.TrimSpace(props["UnitFileState"])
 			state.ActiveState = strings.TrimSpace(props["ActiveState"])
+			state.NeedDaemonReload = props["NeedDaemonReload"] == "yes"
 		}
-		states[timerName] = state
+		states[unitName] = state
 	}
 
 	return states, nil
 }
 
-func buildSystemctlPlan(state applyDesiredState, plan reconcile.Plan, timerStates map[string]timerRuntimeState) systemctl.Plan {
+func buildSystemctlPlan(state applyDesiredState, plan reconcile.Plan, unitStates map[string]unitRuntimeState) systemctl.Plan {
 	enabledTimers := make(map[string]struct{}, len(state.enabledTimers))
 	for _, timerName := range state.enabledTimers {
 		enabledTimers[timerName] = struct{}{}
@@ -325,7 +320,7 @@ func buildSystemctlPlan(state applyDesiredState, plan reconcile.Plan, timerState
 			continue
 		}
 
-		if _, disabled := disabledTimers[unit.Name]; disabled && timerNeedsDisableStop(timerStates[unit.Name]) {
+		if _, disabled := disabledTimers[unit.Name]; disabled && timerNeedsDisableStop(unitStates[unit.Name]) {
 			toDisable = append(toDisable, unit.Name)
 		}
 	}
@@ -335,43 +330,50 @@ func buildSystemctlPlan(state applyDesiredState, plan reconcile.Plan, timerState
 		}
 
 		if _, enabled := enabledTimers[unitName]; enabled {
-			if timerNeedsEnable(timerStates[unitName]) {
+			if timerNeedsEnable(unitStates[unitName]) {
 				toEnable = append(toEnable, unitName)
 			}
-			if timerShouldStartOnApply(state, unitName) && timerNeedsStart(timerStates[unitName]) {
+			if timerShouldStartOnApply(state, unitName) && timerNeedsStart(unitStates[unitName]) {
 				toStart = append(toStart, unitName)
 			}
 			continue
 		}
 
-		if _, disabled := disabledTimers[unitName]; disabled && timerNeedsDisableStop(timerStates[unitName]) {
+		if _, disabled := disabledTimers[unitName]; disabled && timerNeedsDisableStop(unitStates[unitName]) {
 			toDisable = append(toDisable, unitName)
 		}
+	}
+
+	// A prior apply can write the desired files and then fail before reloading.
+	// Check both services and timers: unchanged files do not imply a fresh manager.
+	reloadDaemon := len(plan.Create) > 0 || len(plan.Update) > 0 || len(plan.Remove) > 0
+	for _, runtimeState := range unitStates {
+		reloadDaemon = reloadDaemon || runtimeState.NeedDaemonReload
 	}
 
 	return systemctl.Plan{
 		TimersToDisable: sortedUniqueStrings(toDisable),
 		TimersToEnable:  sortedUniqueStrings(toEnable),
 		TimersToStart:   sortedUniqueStrings(toStart),
-		ReloadDaemon:    len(plan.Create) > 0 || len(plan.Update) > 0 || len(plan.Remove) > 0,
+		ReloadDaemon:    reloadDaemon,
 	}
 }
 
-func timerNeedsEnable(state timerRuntimeState) bool {
+func timerNeedsEnable(state unitRuntimeState) bool {
 	if state.Missing {
 		return true
 	}
 	return !isEnabledTimerUnitFileState(state.UnitFileState)
 }
 
-func timerNeedsStart(state timerRuntimeState) bool {
+func timerNeedsStart(state unitRuntimeState) bool {
 	if state.Missing {
 		return true
 	}
 	return !isStartedTimerActiveState(state.ActiveState)
 }
 
-func timerNeedsDisableStop(state timerRuntimeState) bool {
+func timerNeedsDisableStop(state unitRuntimeState) bool {
 	if state.Missing {
 		return false
 	}

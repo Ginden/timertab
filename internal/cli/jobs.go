@@ -273,20 +273,25 @@ func saveConfig(path string, loaded *config.File) error {
 }
 
 func writeConfigFile(path string, data []byte) error {
-	// Preserve explicit config symlinks while replacing the target atomically.
-	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
-		resolved, err := filepath.EvalSymlinks(path)
-		if err != nil {
-			return err
-		}
-		path = resolved
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+	path, err := configTargetPath(path)
+	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
 	return writeFileAtomically(path, data, 0o600)
+}
+
+// Config writes, locks, and git history must refer to the same file when the
+// user accesses their config through a symlink.
+func configTargetPath(path string) (string, error) {
+	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return filepath.EvalSymlinks(path)
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	return path, nil
 }
 
 func writeFileAtomically(path string, data []byte, mode os.FileMode) error {

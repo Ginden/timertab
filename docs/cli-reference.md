@@ -195,8 +195,9 @@ Behavior:
   preserving comments and formatting.
 - Checks the `systemd >= 247` baseline.
 - Runs the same reconcile pipeline as `edit`: writes unit files, reloads the manager
-  when unit files changed, prunes stale managed units, and enables/starts or
+  when unit files changed or a managed service/timer reports `NeedDaemonReload`, prunes stale managed units, and enables/starts or
   disables/stops timers as needed.
+- Retries a pending reload even when an earlier failed apply already wrote the desired files.
 - Auto-commits the config when ID injection changed the file, unless `--no-commit`
   is set or `git.auto_commit` is disabled.
 
@@ -208,6 +209,9 @@ equivalent).
 Config loading accepts exactly one YAML document. Additional documents, malformed
 trailing YAML, and NUL bytes in executable unit values are rejected before apply.
 Config saves use atomic replacement with `0600` permissions, preserving symlinks.
+Config locks and git auto-commit follow the symlink target: operations through
+different symlinks share the target's lock, and commits record the target's contents
+in its repository.
 When a YAML anchor edit would invalidate aliases or alter other jobs, the config is
 saved in canonical YAML instead of retaining the original formatting.
 

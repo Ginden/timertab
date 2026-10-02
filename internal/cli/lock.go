@@ -9,6 +9,10 @@ import (
 )
 
 func withConfigLock(cfgPath string, fn func() error) error {
+	cfgPath, err := configTargetPath(cfgPath)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
 		return err
 	}

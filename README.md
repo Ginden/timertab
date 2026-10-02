@@ -301,7 +301,7 @@ When you run `timertab edit` (or `timertab -e`), here's what happens:
 3. Missing job `id` fields are auto-generated from the job `name`, or from the command itself (`/opt/publish-metrics.py` -> `publish-metrics`, `docker builder prune` -> `docker-builder-prune`), and persisted back to the file. See [ID generation](docs/spec-v1.md#41-id) for the full rules.
 4. For each job, a `.service` and `.timer` unit is rendered.
 5. Stale units (from removed jobs) are stopped, disabled, and deleted.
-6. New/changed units are written, `daemon-reload` is called when unit files changed, and timers are enabled/started or disabled/stopped only when needed to match the config. `@reboot`-only timers are enabled but not started during apply, so they do not fire immediately.
+6. New/changed units are written, `daemon-reload` is called when unit files changed or a managed service/timer reports a pending reload, and timers are enabled/started or disabled/stopped only when needed to match the config. This also retries reloads after a failed apply. `@reboot`-only timers are enabled but not started during apply, so they do not fire immediately.
 
 If validation fails at step 2, nothing else happens — no partial writes, no orphaned units.
 
@@ -311,6 +311,10 @@ Successful config-changing runs (`edit`, `add`, `rm`, `enable`, `disable`, `ejec
 git:
   auto_commit: false
 ```
+
+For symlinked configs, saves, locks, and git auto-commit all follow the target file.
+Concurrent operations through different paths share its lock, and its contents are
+committed in the target's repository.
 
 ## Spec and schema
 

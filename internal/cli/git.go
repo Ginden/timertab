@@ -64,8 +64,13 @@ func maybeAutoCommitConfig(
 		return
 	}
 
-	dir := filepath.Dir(cfgPath)
-	fileName := filepath.Base(cfgPath)
+	targetPath, err := configTargetPath(cfgPath)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "%s failed to resolve config for auto-commit: %v\n", warningPrefix, err)
+		return
+	}
+	dir := filepath.Dir(targetPath)
+	fileName := filepath.Base(targetPath)
 
 	if err := ensureGitRepo(ctx, dir); err != nil {
 		_, _ = fmt.Fprintf(stderr, "%s failed to initialize git repository for auto-commit: %v\n", warningPrefix, err)
