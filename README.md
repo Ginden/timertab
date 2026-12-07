@@ -9,9 +9,7 @@ Basic commands:
 * `timertab status` - prints summary.
 * `timertab status <job-id>` - print info & diagnostic tips
 
-
 ## Convert existing crontab to systemd timers
-
 
 No install needed. Pipe your crontab in, get rendered systemd units out:
 
@@ -36,26 +34,30 @@ Run a command when a job succeeds or fails.
 
 ```yaml
 on_success:
-  command: "echo ok"
+  command: 'notify "✅ GREAT SUCCESS"'
 on_failure:
-  command: 'notify-send "Backup failed"'
+  command: 'notify-send "🚩 Backup failed"'
 ```
 
-Hooks receive proper context in enviroment variables: `TIMERTAB_JOB_ID`, `TIMERTAB_UNIT`, `SERVICE_RESULT`, `EXIT_CODE`, `EXIT_STATUS`.
+Hooks receive context through enviroment variables: `TIMERTAB_JOB_ID`, `TIMERTAB_UNIT`, `SERVICE_RESULT`, `EXIT_CODE`, `EXIT_STATUS`.
 
 ### 🔀 Multiple schedules per job
 
-One job can fire at different times:
+No more repeating yourself when defining CRON jobs:
 
 ```yaml
-when:
-  - "0 9 * * *"
-  - "0 18 * * *"
+  - id: publish-disk-temperatures
+    when:
+      # Poll often during business hours
+      - '*/15 8-20 * * *'
+      # Our SAS disks get woken up by SMARTCTL tooling, so let them spin down for most of the night
+      - '5    */3    * * *'
+    run: /srv/publish-disk-temperature-node-exporter
 ```
 
 ### Git auto-commit
 
-Every successful config change (`edit`, `add`, `rm`, `enable`, `disable`, `eject`, `import`, and ID normalization during `apply`) is automatically committed to a local git repo, including saves with `--no-apply`. Disable with `--no-commit` or in config.
+`timertab` keeps `git` repository at `~/.config/timertab/` and autocommits changes for history.
 
 ## Quick start
 
@@ -64,15 +66,6 @@ Every successful config change (`edit`, `add`, `rm`, `enable`, `disable`, `eject
 ```bash
 go install github.com/ginden/timertab/cmd/timertab@latest
 ```
-
-Or from a local clone:
-
-```bash
-make install
-```
-
-Tagged GitHub releases publish standalone static Linux binaries, `tar.gz`,
-`.pkg.tar.zst`, `.deb`, and `.rpm` assets for both `amd64` and `arm64`.
 
 If you want a native package instead of `go install`, download one from [the latest release](https://github.com/Ginden/timertab/releases/latest):
 
@@ -91,7 +84,13 @@ sudo rpm -i timertab-*.aarch64.rpm
 sudo pacman -U timertab-*.pkg.tar.zst
 ```
 
-### Editing
+## Build from source
+
+```bash
+make install
+```
+
+### Editing timertab
 
 ```bash
 timertab -e
