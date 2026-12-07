@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.4.1] - 2026-12-07
+
+### Bug Fixes
+
+- Fix readable syntax colors on dark terminals
+- Correct scheduling, config persistence, and unit ownership
+- Recover pending reloads and follow config symlink targets
+
+### Documentation
+
+- Simplify README and update examples
+- Update examples and restructure install
+
+### Features
+
+- Deterministic job IDs via slug and digest Implemented comprehensive ID generation covering slug creation from job name or command, digest fallback for generic/ambiguous cases, and disambiguation logic. Added new idgen implementation and extensive tests, updated documentation and schema description, and refined NormalizeIDs to reserve explicit IDs and handle ambiguous preferred IDs.
+
+### Miscellaneous Tasks
+
+- Update CHANGELOG.md for v1.4.0
+
 ## [1.4.0] - 2026-08-14
 
 ### Documentation
