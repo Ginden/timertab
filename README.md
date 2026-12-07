@@ -1,34 +1,38 @@
 # timertab
 
-**Cron jobs done right — one YAML file, real systemd timers under the hood.**
+**tl;dr**: It's basically better `crontab -e`/`crontab -l`, using systemd timers under the hood.
 
-If you've ever wished `crontab -e` gave you systemd timers instead of 1970s cron, this is that tool. You write a simple YAML config, `timertab` turns it into proper `.service` and `.timer` units. No daemon, no lock-in — just plain systemd.
+Basic commands:
 
-## See what your crontab looks like as systemd timers
+* `timertab -e` - opens YAML file that defines your jobs and timings
+* `timertab -l` - prints your YAML
+* `timertab status` - prints summary.
+* `timertab status <job-id>` - print info & diagnostic tips
+
+
+## Convert existing crontab to systemd timers
+
 
 No install needed. Pipe your crontab in, get rendered systemd units out:
 
 ```bash
-crontab -l | docker run --network none --rm -i -v "$PWD/output:/output" ghcr.io/ginden/timertab-import
+crontab -l |
+  docker run --network none --rm -i -v "$PWD/output:/output" ghcr.io/ginden/timertab-import
 ```
 
-This produces a full review bundle — `timertab.yaml`, rendered `.service` and `.timer` files, and a `REPORT.md` with migration notes — all without touching your system. Runs sandboxed with `--network none`.
+Open `output` folder, inspect YAML & systemd timers and services.
 
-## Why timertab?
+## Cool features
 
-### 🔓 True zero lock-in
+## No lock-in
 
-Generated units are standard, human-readable systemd files. They work without `timertab` installed — your timers keep running whether `timertab` is present or not. When you outgrow YAML and want to manage units directly:
+`timertab` generates systemd timers that will work until end of time. CLI is needed only for easy edits.
 
-```bash
-timertab eject <id>
-```
-
-This removes ownership markers and leaves a standalone systemd timer. No proprietary format, no runtime dependency.
+You can use `timertab` to create timer and then just remove it from `timertab` management using `timertab eject <job-id>`
 
 ### 🪝 Success and failure hooks
 
-Run a command when a job succeeds or fails — send a notification, dump logs, trigger another script. Hooks are first-class, not an afterthought:
+Run a command when a job succeeds or fails.
 
 ```yaml
 on_success:
@@ -37,16 +41,11 @@ on_failure:
   command: 'notify-send "Backup failed"'
 ```
 
-Hooks receive rich context: `TIMERTAB_JOB_ID`, `TIMERTAB_UNIT`, `SERVICE_RESULT`, `EXIT_CODE`, `EXIT_STATUS`.
-
-### 🛡️ Validation before reconcile
-
-If your config is invalid, **nothing gets written or pruned**. Configs must contain exactly one YAML document; trailing documents are rejected.
-Config saves replace the file atomically. Reconcile operations across multiple unit files and the systemd manager are not a transaction: filesystem or systemd failures can require another apply.
+Hooks receive proper context in enviroment variables: `TIMERTAB_JOB_ID`, `TIMERTAB_UNIT`, `SERVICE_RESULT`, `EXIT_CODE`, `EXIT_STATUS`.
 
 ### 🔀 Multiple schedules per job
 
-One job can fire at different times — no need to duplicate entries:
+One job can fire at different times:
 
 ```yaml
 when:
@@ -54,44 +53,9 @@ when:
   - "0 18 * * *"
 ```
 
-### 📦 Multiple instances per user
+### Git auto-commit
 
-Run separate job namespaces (work, personal, project-specific) on the same machine. Each instance manages its own units and never touches the others:
-
-```yaml
-instance_id: work
-```
-
-### ⚙️ Raw systemd when you need it
-
-Sensible defaults for everything, full systemd control when you want it:
-
-```yaml
-systemd:
-  service:
-    Restart: "on-failure"
-    RestartSec: "30s"
-  timer:
-    AccuracySec: "1m"
-```
-
-Directive names must be plain systemd keys like `Restart` or `AccuracySec`, and values
-must be single-line strings. Raw `systemd:` directive values are passed through unchanged,
-including systemd `%` specifiers.
-
-### 📝 Git auto-commit
-
-Every successful config change (`edit`, `add`, `rm`, `enable`, `disable`, `eject`, `import`, and ID normalization during `apply`) is automatically committed to a local git repo, including saves with `--no-apply`. Full audit trail of every change, with no extra effort. Disable with `--no-commit` or in config.
-
-## All features
-
-- **One YAML file** — all your scheduled jobs in one place, version-control friendly.
-- **Cron syntax you already know** — `@hourly`, `@daily`, or standard 5-field cron expressions.
-- **Shell shorthand or explicit argv** — use a string for `/bin/sh -lc`, or a YAML list for direct execution.
-- **Multiline scripts** — these just work in string mode, run multiple commands without `&&` abuse.
-- **Per-user isolation** — units are scoped to your UID; `timertab` never touches units it didn't create.
-- **JSON Schema** — get autocomplete and validation in editors that support it.
-- **Shell completions** — bash, zsh, and fish.
+Every successful config change (`edit`, `add`, `rm`, `enable`, `disable`, `eject`, `import`, and ID normalization during `apply`) is automatically committed to a local git repo, including saves with `--no-apply`. Disable with `--no-commit` or in config.
 
 ## Quick start
 
@@ -110,7 +74,7 @@ make install
 Tagged GitHub releases publish standalone static Linux binaries, `tar.gz`,
 `.pkg.tar.zst`, `.deb`, and `.rpm` assets for both `amd64` and `arm64`.
 
-If you want a native package instead of `go install`, download one from the latest release:
+If you want a native package instead of `go install`, download one from [the latest release](https://github.com/Ginden/timertab/releases/latest):
 
 ```bash
 # Debian/Ubuntu
@@ -127,16 +91,16 @@ sudo rpm -i timertab-*.aarch64.rpm
 sudo pacman -U timertab-*.pkg.tar.zst
 ```
 
-### Create your first job
+### Editing
 
 ```bash
 timertab -e
 ```
 
-This opens your `$EDITOR` with the config file. Add a job:
+This will open your `$EDITOR` with the config file. Add a job:
 
 ```yaml
-$schema: "https://raw.githubusercontent.com/ginden/timertab/v1.1.0/schema/v1.json"
+$schema: "https://raw.githubusercontent.com/ginden/timertab/v1.4.0/schema/v1.json"
 version: 1
 instance_id: work
 jobs:
@@ -145,24 +109,14 @@ jobs:
     run: "find /tmp -user $USER -mtime +7 -delete"
 ```
 
-Save and close — `timertab` validates the config, generates the systemd units, and starts the timer. That's it.
+Save and close: it just works.
 
-### A more complete example
+### Big example
 
 ```yaml
-$schema: "https://raw.githubusercontent.com/ginden/timertab/v1.1.0/schema/v1.json"
+$schema: "https://raw.githubusercontent.com/ginden/timertab/v1.4.0/schema/v1.json"
 version: 1
 jobs:
-  - name: NPM cache verify
-    when: "@hourly"
-    run: "npm --global cache verify"
-    env:
-      NPM_CONFIG_PREFIX: "/home/user/.npm-global"
-    on_success:
-      command: "echo ok"
-    on_failure:
-      command: 'journalctl -u "$TIMERTAB_UNIT" -n 100 --no-pager'
-
   - name: backup documents
     when:
       - "0 9 * * *"
@@ -184,12 +138,13 @@ jobs:
       command: 'notify-send "Backup failed"'
 ```
 
-String `run` values are shorthand for `["/bin/sh", "-lc", "..."]`. Use the list form when you want exact argv execution without an extra shell.
-Set `tz: "Area/Location"` when a job should follow a specific IANA time zone instead of the machine's local time.
 In generated timertab-owned directives, literal `%` characters in commands, environment values, and `cwd` are escaped for systemd so values such as `date +%F` run as written.
+
 Raw `systemd:` directive values are not escaped.
-Dollar signs in generated command directives are escaped for systemd: shell variables expand in the shell, and list-form arguments retain literal dollars. Commands, environment values, working directories, and raw directive values cannot contain NUL bytes.
-`@weekly` runs at midnight on Sunday, matching cron. Stepped day fields such as `*/2` retain their restrictions when the other day field is `*`.
+
+Dollar signs in generated command directives are escaped for systemd: shell variables expand in the shell, and list-form arguments retain literal dollars. 
+
+`@weekly` runs at midnight on Sunday, matching `cron` behavior. Stepped day fields such as `*/2` retain their restrictions when the other day field is `*`.
 
 ## Usage
 
@@ -237,7 +192,8 @@ timertab import --stdout > timertab.yaml
 To generate a review bundle with rendered `systemd` units:
 
 ```bash
-crontab -l | timertab render --stdin --output output
+crontab -l |
+  timertab render --stdin --output output
 ```
 
 `render` writes:
@@ -246,35 +202,24 @@ crontab -l | timertab render --stdin --output output
 - one `.service` and one `.timer` file per imported job
 - `output/REPORT.md` with imported jobs, warnings, and cron-vs-systemd caveats
 
-Unlike `edit`, `render` never touches live systemd unit directories, never calls `systemctl`, and does not require `systemd` to be installed.
 
 If you want the same review flow without installing `timertab` locally, use the published container image:
 
 ```bash
-crontab -l | docker run --network none --rm -i -v "$PWD/output:/output" ghcr.io/ginden/timertab-import
+crontab -l |
+  docker run --network none --rm -i -v "$PWD/output:/output" ghcr.io/ginden/timertab-import
 ```
 
 ### Shell Completions
 
-Generate completions with `timertab completion <shell>`.
-
-**bash**
-
 ```bash
+# bash
 timertab completion bash > ~/.local/share/bash-completion/completions/timertab
-```
 
-**zsh**
-
-```zsh
+#zsh
 timertab completion zsh > ~/.zfunc/_timertab
-```
 
-Then make sure `~/.zfunc` is on your `fpath`.
-
-**fish**
-
-```bash
+# fish
 timertab completion fish > ~/.config/fish/completions/timertab.fish
 ```
 
@@ -292,33 +237,8 @@ loginctl enable-linger "$USER"
 
 `timertab` will automatically detect this and print instructions if it's not set up.
 
-## How it works
-
-When you run `timertab edit` (or `timertab -e`), here's what happens:
-
-1. Your editor opens the YAML config.
-2. On save, `timertab` validates the config against the schema and semantic rules.
-3. Missing job `id` fields are auto-generated from the job `name`, or from the command itself (`/opt/publish-metrics.py` -> `publish-metrics`, `docker builder prune` -> `docker-builder-prune`), and persisted back to the file. See [ID generation](docs/spec-v1.md#41-id) for the full rules.
-4. For each job, a `.service` and `.timer` unit is rendered.
-5. Stale units (from removed jobs) are stopped, disabled, and deleted.
-6. New/changed units are written, `daemon-reload` is called when unit files changed or a managed service/timer reports a pending reload, and timers are enabled/started or disabled/stopped only when needed to match the config. This also retries reloads after a failed apply. `@reboot`-only timers are enabled but not started during apply, so they do not fire immediately.
-
-If validation fails at step 2, nothing else happens — no partial writes, no orphaned units.
-
-Successful config-changing runs (`edit`, `add`, `rm`, `enable`, `disable`, `eject`, `import`, and ID normalization during `apply`) also auto-commit the config file by default, including saves with `--no-apply`. If the config directory is not already inside a git work tree, `timertab` initializes one first, then stages and commits the config change. Disable that once with `--no-commit`, or persistently in config:
-
-```yaml
-git:
-  auto_commit: false
-```
-
-For symlinked configs, saves, locks, and git auto-commit all follow the target file.
-Concurrent operations through different paths share its lock, and its contents are
-committed in the target's repository.
-
 ## Spec and schema
 
-- [v1 Specification](docs/spec-v1.md) — spec created for LLMs
 - [JSON Schema](schema/v1.json) — for editor integration and validation
 - [CLI Reference](docs/cli-reference.md) — command-by-command behavior and flags
 - [Technical Details](docs/technical-details.md) — implementation, release, and maintenance notes
