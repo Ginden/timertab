@@ -4,7 +4,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -o /timertab ./cmd/timertab
+RUN CGO_ENABLED=0 go build -trimpath -tags timetzdata -o /timertab ./cmd/timertab
 
 FROM alpine:3.21
 

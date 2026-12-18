@@ -36,6 +36,19 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=sha
 
+      - name: Build amd64 image for verification
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.import
+          platforms: linux/amd64
+          load: true
+          tags: timertab-import:verify
+          cache-from: type=gha
+
+      - name: Verify offline import
+        run: CONTAINER_RUN_ARGS="--user $(id -u):$(id -g)" scripts/verify-import-image.sh timertab-import:verify
+
       - name: Build and push
         uses: docker/build-push-action@v6
         with:
