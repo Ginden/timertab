@@ -359,11 +359,14 @@ func buildSystemctlPlan(state applyDesiredState, plan reconcile.Plan, unitStates
 	}
 }
 
+// timerNeedsEnable reports whether a timer lacks durable enablement. Runtime
+// enablement disappears at reboot, and linked or alias states only describe
+// where systemd found the file, so only "enabled" counts.
 func timerNeedsEnable(state unitRuntimeState) bool {
 	if state.Missing {
 		return true
 	}
-	return !isEnabledTimerUnitFileState(state.UnitFileState)
+	return strings.TrimSpace(state.UnitFileState) != "enabled"
 }
 
 func timerNeedsStart(state unitRuntimeState) bool {
@@ -422,9 +425,11 @@ func isTimerTriggerDirective(name string) bool {
 	}
 }
 
+// isEnabledTimerUnitFileState reports durable or temporary enablement that a
+// disabled job must remove.
 func isEnabledTimerUnitFileState(state string) bool {
 	switch strings.TrimSpace(state) {
-	case "enabled", "enabled-runtime", "linked", "linked-runtime", "alias":
+	case "enabled", "enabled-runtime":
 		return true
 	default:
 		return false

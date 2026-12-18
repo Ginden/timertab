@@ -115,3 +115,29 @@ func TestCommandExecutorForRootOmitsUserScope(t *testing.T) {
 		t.Fatalf("DaemonReload() error = %q, want %q", got, want)
 	}
 }
+
+func TestCommandExecutorDisableRemovesRuntimeEnablementToo(t *testing.T) {
+	var calls [][]string
+	executor := &CommandExecutor{
+		invoke: func(_ context.Context, args ...string) (string, error) {
+			calls = append(calls, args)
+			return "", nil
+		},
+	}
+
+	if err := executor.DisableTimers(context.Background(), []string{"a.timer", "b.timer"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := executor.DisableTimer(context.Background(), "c.timer"); err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{
+		{"--user", "disable", "a.timer", "b.timer"},
+		{"--user", "disable", "--runtime", "a.timer", "b.timer"},
+		{"--user", "disable", "c.timer"},
+		{"--user", "disable", "--runtime", "c.timer"},
+	}
+	if !reflect.DeepEqual(calls, want) {
+		t.Fatalf("calls = %v, want %v", calls, want)
+	}
+}

@@ -680,3 +680,58 @@ func (e *recordingExecutor) StopTimer(_ context.Context, timerUnit string) error
 	e.calls = append(e.calls, "stop "+timerUnit)
 	return nil
 }
+
+func TestBuildSystemctlPlanSeparatesDurableEnablementFromRuntimeState(t *testing.T) {
+	const (
+		timer  = "timertab-u1000-demo-0000000000.timer"
+		reboot = "timertab-u1000-boot-0000000000.timer"
+	)
+	cases := []struct {
+		name        string
+		enabled     bool
+		rebootOnly  bool
+		state       unitRuntimeState
+		wantEnable  bool
+		wantStart   bool
+		wantDisable bool
+	}{
+		{name: "runtime-only enablement gains a persistent link", enabled: true, state: unitRuntimeState{UnitFileState: "enabled-runtime", ActiveState: "active"}, wantEnable: true},
+		{name: "durably enabled and active needs nothing", enabled: true, state: unitRuntimeState{UnitFileState: "enabled", ActiveState: "active"}},
+		{name: "linked file is not enablement", enabled: true, state: unitRuntimeState{UnitFileState: "linked", ActiveState: "active"}, wantEnable: true},
+		{name: "alias is not enablement", enabled: true, state: unitRuntimeState{UnitFileState: "alias", ActiveState: "inactive"}, wantEnable: true, wantStart: true},
+		{name: "reboot-only timer is enabled without a start", enabled: true, rebootOnly: true, state: unitRuntimeState{UnitFileState: "enabled-runtime", ActiveState: "inactive"}, wantEnable: true},
+		{name: "disabled job with runtime enablement", state: unitRuntimeState{UnitFileState: "enabled-runtime", ActiveState: "inactive"}, wantDisable: true},
+		{name: "disabled job still running", state: unitRuntimeState{UnitFileState: "disabled", ActiveState: "active"}, wantDisable: true},
+		{name: "disabled job behind a link alone", state: unitRuntimeState{UnitFileState: "linked", ActiveState: "inactive"}},
+		{name: "disabled job already quiet", state: unitRuntimeState{UnitFileState: "disabled", ActiveState: "inactive"}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			name := timer
+			if tc.rebootOnly {
+				name = reboot
+			}
+			desired := applyDesiredState{timersToSkipStart: map[string]struct{}{}}
+			if tc.enabled {
+				desired.enabledTimers = []string{name}
+			} else {
+				desired.disabledTimers = []string{name}
+			}
+			if tc.rebootOnly {
+				desired.timersToSkipStart[name] = struct{}{}
+			}
+
+			plan := buildSystemctlPlan(desired, reconcile.Plan{Keep: []string{name}}, map[string]unitRuntimeState{name: tc.state})
+			if got := len(plan.TimersToEnable) == 1; got != tc.wantEnable {
+				t.Errorf("enable = %v, want %v (%+v)", plan.TimersToEnable, tc.wantEnable, plan)
+			}
+			if got := len(plan.TimersToStart) == 1; got != tc.wantStart {
+				t.Errorf("start = %v, want %v (%+v)", plan.TimersToStart, tc.wantStart, plan)
+			}
+			if got := len(plan.TimersToDisable) == 1; got != tc.wantDisable {
+				t.Errorf("disable = %v, want %v (%+v)", plan.TimersToDisable, tc.wantDisable, plan)
+			}
+		})
+	}
+}

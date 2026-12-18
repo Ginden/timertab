@@ -97,12 +97,17 @@ func (e *CommandExecutor) StartTimers(ctx context.Context, timerUnits []string) 
 	return e.runForTimers(ctx, "start", timerUnits)
 }
 
+// DisableTimer removes both persistent and runtime enablement: a plain
+// `systemctl disable` leaves links created with `enable --runtime` in place.
 func (e *CommandExecutor) DisableTimer(ctx context.Context, timerUnit string) error {
-	return e.run(ctx, "disable", timerUnit)
+	return e.DisableTimers(ctx, []string{timerUnit})
 }
 
 func (e *CommandExecutor) DisableTimers(ctx context.Context, timerUnits []string) error {
-	return e.runForTimers(ctx, "disable", timerUnits)
+	if err := e.runForTimers(ctx, "disable", timerUnits); err != nil {
+		return err
+	}
+	return e.runForTimers(ctx, "disable --runtime", timerUnits)
 }
 
 func (e *CommandExecutor) StopTimer(ctx context.Context, timerUnit string) error {
@@ -138,9 +143,7 @@ func (e *CommandExecutor) runForTimers(ctx context.Context, action string, timer
 		return nil
 	}
 
-	args := make([]string, 1, len(timerUnits)+1)
-	args[0] = action
-	args = append(args, timerUnits...)
+	args := append(strings.Fields(action), timerUnits...)
 	return e.run(ctx, args...)
 }
 

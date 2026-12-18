@@ -164,6 +164,7 @@ Apply behavior:
 - Without `--no-apply`, `edit` checks the `systemd >= 247` baseline first.
 - On successful validation it writes the config file, reconciles unit files, reloads the target systemd manager when unit files changed, and enables/starts or disables/stops timers only when runtime state needs reconciliation.
 - `@reboot`-only timers are enabled but not started during apply, so they do not fire immediately. Use `timertab trigger <id>` for an intentional immediate run.
+- An enabled job's timer counts as enabled only when its unit-file state is `enabled`. Runtime-only enablement (`enabled-runtime`, lost at reboot), `linked` and `alias` states get a persistent `systemctl enable`. Disabling removes both persistent and runtime enablement (`systemctl disable` and `systemctl disable --runtime`).
 - If validation fails, nothing is written or pruned.
 - During successful `edit` runs, `-v` prints progress lines such as validation, save, reconcile, reload, and auto-commit phases to stderr.
 
