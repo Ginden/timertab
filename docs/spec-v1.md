@@ -129,6 +129,8 @@ tz: "America/New_York"
 
 When set, generated `OnCalendar=` values include the zone suffix. `@reboot` schedules are
 not calendar schedules and are unaffected.
+Omit `tz` to use the service manager's local time; the pseudo-zone `Local` is rejected, and
+`CRON_TZ=Local` imports as a job without `tz`.
 
 ### 4.3 `run`
 

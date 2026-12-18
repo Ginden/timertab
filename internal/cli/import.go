@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/spf13/cobra"
@@ -170,7 +169,12 @@ func importCrontab(raw string) (*config.File, []string, error) {
 		if key, value, ok := parseCrontabEnv(line); ok {
 			prevComment = ""
 			if key == "CRON_TZ" {
-				if _, err := time.LoadLocation(value); err != nil {
+				if value == "Local" {
+					warnings = append(warnings, fmt.Sprintf("line %d: ignoring CRON_TZ=%q — jobs without tz already use local time", lineNo, value))
+					currentTZ = ""
+					continue
+				}
+				if err := config.ValidateTimezone(value); err != nil {
 					warnings = append(warnings, fmt.Sprintf("line %d: ignoring CRON_TZ=%q — invalid time zone", lineNo, value))
 					currentTZ = ""
 					continue

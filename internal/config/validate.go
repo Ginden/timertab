@@ -389,8 +389,8 @@ func validateJob(job Job) error {
 		}
 	}
 	if strings.TrimSpace(job.TZ) != "" {
-		if _, err := time.LoadLocation(strings.TrimSpace(job.TZ)); err != nil {
-			return fmt.Errorf("tz %q is not a valid IANA time zone", job.TZ)
+		if err := ValidateTimezone(job.TZ); err != nil {
+			return err
 		}
 	}
 	if err := validateEnv(job.Env); err != nil {
@@ -417,6 +417,20 @@ func validateJob(job Job) error {
 		if err := validateHook(*job.OnFailure); err != nil {
 			return fmt.Errorf("on_failure: %w", err)
 		}
+	}
+	return nil
+}
+
+// ValidateTimezone checks that tz names an IANA zone systemd can use as a
+// calendar suffix. Go's special "Local" name is rejected: omitting tz already
+// selects the service manager's local time.
+func ValidateTimezone(tz string) error {
+	trimmed := strings.TrimSpace(tz)
+	if trimmed == "Local" {
+		return fmt.Errorf("tz %q is not an IANA time zone; omit tz to use the local time of the service manager", tz)
+	}
+	if _, err := time.LoadLocation(trimmed); err != nil {
+		return fmt.Errorf("tz %q is not a valid IANA time zone", tz)
 	}
 	return nil
 }

@@ -41,3 +41,40 @@ func TestCompiledCalendarsWithSystemdAnalyze(t *testing.T) {
 		})
 	}
 }
+
+func TestCalendarTimezonesWithSystemdAnalyze(t *testing.T) {
+	if _, err := exec.LookPath("systemd-analyze"); err != nil {
+		t.Skip("systemd-analyze not found")
+	}
+	for _, tz := range []string{"", "UTC", "America/New_York"} {
+		if err := ValidateTimezone(tz); tz != "" && err != nil {
+			t.Fatalf("ValidateTimezone(%q) = %v", tz, err)
+		}
+		directives, err := CompileTimerDirectivesInLocation(ScheduleList{"0 9 * * *", "@reboot"}, tz)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(directives) != 2 || directives[1] != "OnBootSec=0" {
+			t.Fatalf("tz %q: directives = %v, want calendar plus unzoned OnBootSec=0", tz, directives)
+		}
+		calendar := strings.TrimPrefix(directives[0], "OnCalendar=")
+		if want := strings.TrimSpace("*-*-* 09:00:00 " + tz); calendar != want {
+			t.Fatalf("tz %q: calendar = %q, want %q", tz, calendar, want)
+		}
+		out, err := exec.Command("systemd-analyze", "calendar", calendar).CombinedOutput()
+		if err != nil {
+			t.Fatalf("invalid calendar %q: %v\n%s", calendar, err, out)
+		}
+	}
+}
+
+func TestValidateTimezoneRejectsLocal(t *testing.T) {
+	err := ValidateTimezone("Local")
+	if err == nil || !strings.Contains(err.Error(), "omit tz") {
+		t.Fatalf("ValidateTimezone(Local) = %v, want error suggesting to omit tz", err)
+	}
+	cfg := &File{Version: 1, Jobs: []Job{{ID: "local", When: ScheduleList{"@daily"}, TZ: "Local", Run: ShellCommand("true")}}}
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "omit tz") {
+		t.Fatalf("Validate() = %v, want tz field error", err)
+	}
+}

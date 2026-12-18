@@ -710,3 +710,29 @@ func TestImportCrontabKeepsJobsWithLongComments(t *testing.T) {
 		}
 	}
 }
+
+func TestImportCrontabTreatsCRONTZLocalAsLocalTime(t *testing.T) {
+	input := strings.Join([]string{
+		`CRON_TZ=UTC`,
+		`CRON_TZ=Local`,
+		`0 9 * * * echo local`,
+	}, "\n")
+
+	cfg, warnings, err := importCrontab(input)
+	if err != nil {
+		t.Fatalf("importCrontab error = %v", err)
+	}
+	if len(cfg.Jobs) != 1 || cfg.Jobs[0].TZ != "" {
+		t.Fatalf("jobs = %+v, want one job without tz", cfg.Jobs)
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "already use local time") {
+		t.Fatalf("warnings = %v, want local-time warning", warnings)
+	}
+	units, err := systemd.RenderJobUnits(1000, cfg.EffectiveInstanceID(), cfg.Jobs[0])
+	if err != nil {
+		t.Fatalf("RenderJobUnits error = %v", err)
+	}
+	if !strings.Contains(units.TimerContent, "OnCalendar=*-*-* 09:00:00\n") {
+		t.Fatalf("timer should use an unzoned local calendar:\n%s", units.TimerContent)
+	}
+}
