@@ -291,18 +291,17 @@ func discoverUnitRuntimeStates(ctx context.Context, scope systemctl.Scope, plan 
 	}
 
 	unitNames = sortedUniqueStrings(unitNames)
+	props, err := showUnitsProperties(ctx, scope, unitNames, "UnitFileState", "ActiveState", "NeedDaemonReload")
+	if err != nil {
+		return nil, fmt.Errorf("inspect unit states: %w", err)
+	}
 	states := make(map[string]unitRuntimeState, len(unitNames))
-	for _, unitName := range unitNames {
-		props, missing, err := showUnitProperties(ctx, scope, unitName, "UnitFileState", "ActiveState", "NeedDaemonReload")
-		if err != nil {
-			return nil, fmt.Errorf("inspect unit state for %q: %w", unitName, err)
-		}
-
-		state := unitRuntimeState{Missing: missing}
-		if !missing {
-			state.UnitFileState = strings.TrimSpace(props["UnitFileState"])
-			state.ActiveState = strings.TrimSpace(props["ActiveState"])
-			state.NeedDaemonReload = props["NeedDaemonReload"] == "yes"
+	for idx, unitName := range unitNames {
+		state := unitRuntimeState{Missing: props[idx].missing}
+		if !state.Missing {
+			state.UnitFileState = strings.TrimSpace(props[idx].values["UnitFileState"])
+			state.ActiveState = strings.TrimSpace(props[idx].values["ActiveState"])
+			state.NeedDaemonReload = props[idx].values["NeedDaemonReload"] == "yes"
 		}
 		states[unitName] = state
 	}

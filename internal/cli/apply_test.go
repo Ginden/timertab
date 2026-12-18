@@ -183,16 +183,7 @@ func TestApplyEditedConfigDisablesExistingTimersForDisabledJobs(t *testing.T) {
 	t.Cleanup(func() {
 		runSystemctlShow = originalRunSystemctlShow
 	})
-	runSystemctlShow = func(_ context.Context, args ...string) (string, string, error) {
-		if args[2] != rendered.TimerName && args[2] != rendered.ServiceName {
-			t.Fatalf("inspecting unexpected unit: %v", args)
-		}
-		want := []string{"--user", "show", args[2], "--property=UnitFileState", "--property=ActiveState", "--property=NeedDaemonReload", "--property=LoadState"}
-		if !reflect.DeepEqual(args, want) {
-			t.Fatalf("runSystemctlShow args = %v, want %v", args, want)
-		}
-		return "UnitFileState=enabled\nActiveState=active\n", "", nil
-	}
+	runSystemctlShow = fakeRuntimeShow(t, []string{rendered.ServiceName, rendered.TimerName}, "UnitFileState=enabled\nActiveState=active\n")
 
 	cfg := &config.File{
 		Version: 1,
@@ -254,16 +245,7 @@ func TestApplyEditedConfigSkipsUnchangedEnabledTimersAlreadyRunning(t *testing.T
 	t.Cleanup(func() {
 		runSystemctlShow = originalRunSystemctlShow
 	})
-	runSystemctlShow = func(_ context.Context, args ...string) (string, string, error) {
-		if args[2] != rendered.TimerName && args[2] != rendered.ServiceName {
-			t.Fatalf("inspecting unexpected unit: %v", args)
-		}
-		want := []string{"--user", "show", args[2], "--property=UnitFileState", "--property=ActiveState", "--property=NeedDaemonReload", "--property=LoadState"}
-		if !reflect.DeepEqual(args, want) {
-			t.Fatalf("runSystemctlShow args = %v, want %v", args, want)
-		}
-		return "UnitFileState=enabled\nActiveState=active\n", "", nil
-	}
+	runSystemctlShow = fakeRuntimeShow(t, []string{rendered.ServiceName, rendered.TimerName}, "UnitFileState=enabled\nActiveState=active\n")
 
 	cfg := &config.File{
 		Version: 1,
@@ -323,16 +305,7 @@ func TestApplyEditedConfigSkipsDisabledTimersAlreadyStopped(t *testing.T) {
 	t.Cleanup(func() {
 		runSystemctlShow = originalRunSystemctlShow
 	})
-	runSystemctlShow = func(_ context.Context, args ...string) (string, string, error) {
-		if args[2] != rendered.TimerName && args[2] != rendered.ServiceName {
-			t.Fatalf("inspecting unexpected unit: %v", args)
-		}
-		want := []string{"--user", "show", args[2], "--property=UnitFileState", "--property=ActiveState", "--property=NeedDaemonReload", "--property=LoadState"}
-		if !reflect.DeepEqual(args, want) {
-			t.Fatalf("runSystemctlShow args = %v, want %v", args, want)
-		}
-		return "UnitFileState=disabled\nActiveState=inactive\n", "", nil
-	}
+	runSystemctlShow = fakeRuntimeShow(t, []string{rendered.ServiceName, rendered.TimerName}, "UnitFileState=disabled\nActiveState=inactive\n")
 
 	cfg := &config.File{
 		Version: 1,
@@ -390,16 +363,7 @@ func TestApplyEditedConfigStartsExistingTimerWhenRuntimeStateDrifted(t *testing.
 	t.Cleanup(func() {
 		runSystemctlShow = originalRunSystemctlShow
 	})
-	runSystemctlShow = func(_ context.Context, args ...string) (string, string, error) {
-		if args[2] != rendered.TimerName && args[2] != rendered.ServiceName {
-			t.Fatalf("inspecting unexpected unit: %v", args)
-		}
-		want := []string{"--user", "show", args[2], "--property=UnitFileState", "--property=ActiveState", "--property=NeedDaemonReload", "--property=LoadState"}
-		if !reflect.DeepEqual(args, want) {
-			t.Fatalf("runSystemctlShow args = %v, want %v", args, want)
-		}
-		return "UnitFileState=disabled\nActiveState=inactive\n", "", nil
-	}
+	runSystemctlShow = fakeRuntimeShow(t, []string{rendered.ServiceName, rendered.TimerName}, "UnitFileState=disabled\nActiveState=inactive\n")
 
 	cfg := &config.File{
 		Version: 1,
@@ -733,5 +697,34 @@ func TestBuildSystemctlPlanSeparatesDurableEnablementFromRuntimeState(t *testing
 				t.Errorf("disable = %v, want %v (%+v)", plan.TimersToDisable, tc.wantDisable, plan)
 			}
 		})
+	}
+}
+
+// fakeRuntimeShow answers apply's runtime-state queries for the given units,
+// whether they arrive one per call or batched, with the same properties for
+// every unit.
+func fakeRuntimeShow(t *testing.T, units []string, response string) func(context.Context, ...string) (string, string, error) {
+	t.Helper()
+	allowed := make(map[string]bool, len(units))
+	for _, unit := range units {
+		allowed[unit] = true
+	}
+	wantProps := []string{"--property=UnitFileState", "--property=ActiveState", "--property=NeedDaemonReload", "--property=LoadState"}
+	return func(_ context.Context, args ...string) (string, string, error) {
+		if len(args) < 3 || args[0] != "--user" || args[1] != "show" {
+			t.Fatalf("unexpected systemctl args %v", args)
+		}
+		queried := args[2 : len(args)-len(wantProps)]
+		if !reflect.DeepEqual(args[len(args)-len(wantProps):], wantProps) {
+			t.Fatalf("runSystemctlShow args = %v, want properties %v", args, wantProps)
+		}
+		blocks := make([]string, 0, len(queried))
+		for _, unit := range queried {
+			if !allowed[unit] {
+				t.Fatalf("inspecting unexpected unit %q: %v", unit, args)
+			}
+			blocks = append(blocks, "LoadState=loaded\n"+response)
+		}
+		return strings.Join(blocks, "\n"), "", nil
 	}
 }

@@ -19,6 +19,7 @@ This document collects implementation, release, and maintenance notes that are u
   - the target UID + instance naming prefix
   - embedded `timertab` managed markers inside the unit contents
 - This double check is intentional: filename patterns narrow discovery, but content markers are the actual ownership guard before prune or update.
+- `apply` and summary `status` read unit properties with one `systemctl show` per batch of up to 128 units rather than one process per unit, and match the returned blocks to units by argument order. If a batched call fails or its blocks do not line up, that batch falls back to per-unit calls. For 100 jobs on a real user manager, `status --json` went from 200 `systemctl` processes (about 1.4 s) to 2 (about 0.3 s).
 
 ### Instance identity
 

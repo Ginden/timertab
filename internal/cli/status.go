@@ -165,29 +165,35 @@ func newStatusCommand() *cobra.Command {
 }
 
 func collectStatusRows(ctx context.Context, scope systemctl.Scope, targetUID uint32, instanceID string, jobs []config.Job) ([]statusRow, error) {
-	rows := make([]statusRow, 0, len(jobs))
+	timerNames := make([]string, 0, len(jobs))
+	serviceNames := make([]string, 0, len(jobs))
 	for _, job := range jobs {
 		rendered, err := renderJobUnits(targetUID, instanceID, job)
 		if err != nil {
 			return nil, err
 		}
+		timerNames = append(timerNames, rendered.TimerName)
+		serviceNames = append(serviceNames, rendered.ServiceName)
+	}
 
-		timerProps, timerMissing, err := showUnitProperties(ctx, scope, rendered.TimerName, "LastTriggerUSec", "LastTriggerUSecMonotonic", "NextElapseUSecRealtime")
-		if err != nil {
-			return nil, err
-		}
+	timers, err := showUnitsProperties(ctx, scope, timerNames, "LastTriggerUSec", "LastTriggerUSecMonotonic", "NextElapseUSecRealtime")
+	if err != nil {
+		return nil, err
+	}
+	services, err := showUnitsProperties(ctx, scope, serviceNames, "Result", "ExecMainStartTimestamp", "ExecMainStartTimestampMonotonic")
+	if err != nil {
+		return nil, err
+	}
 
-		serviceProps, serviceMissing, err := showUnitProperties(ctx, scope, rendered.ServiceName, "Result", "ExecMainStartTimestamp", "ExecMainStartTimestampMonotonic")
-		if err != nil {
-			return nil, err
-		}
-
-		run := latestStatusRun(timerProps, timerMissing, serviceProps, serviceMissing)
+	rows := make([]statusRow, 0, len(jobs))
+	for idx, job := range jobs {
+		timer, service := timers[idx], services[idx]
+		run := latestStatusRun(timer.values, timer.missing, service.values, service.missing)
 		rows = append(rows, statusRow{
 			ID:          job.ID,
 			LastRun:     run.display,
-			NextTrigger: statusTimeValue(timerProps["NextElapseUSecRealtime"], timerMissing),
-			Result:      statusResultValue(serviceProps["Result"], serviceMissing, run.never),
+			NextTrigger: statusTimeValue(timer.values["NextElapseUSecRealtime"], timer.missing),
+			Result:      statusResultValue(service.values["Result"], service.missing, run.never),
 		})
 	}
 
@@ -431,6 +437,90 @@ func showUnitProperties(ctx context.Context, scope systemctl.Scope, unit string,
 	}
 
 	return values, values["LoadState"] == "not-found", nil
+}
+
+// unitProperties holds one unit's `systemctl show` values.
+type unitProperties struct {
+	values  map[string]string
+	missing bool
+}
+
+// showUnitsBatch bounds the argument list of one batched `systemctl show`.
+const showUnitsBatch = 128
+
+// showUnitsProperties reads the same properties for many units with one
+// `systemctl show` per batch instead of one process per unit. systemctl prints
+// one block per unit, separated by blank lines, in argument order; results are
+// returned in the order of units. If a batched call fails or its blocks do not
+// line up with the requested units, that batch falls back to per-unit calls,
+// which keep the per-unit missing-unit and error reporting.
+func showUnitsProperties(ctx context.Context, scope systemctl.Scope, units []string, properties ...string) ([]unitProperties, error) {
+	if !slices.Contains(properties, "LoadState") {
+		properties = append(append([]string(nil), properties...), "LoadState")
+	}
+
+	out := make([]unitProperties, 0, len(units))
+	for start := 0; start < len(units); start += showUnitsBatch {
+		batch := units[start:min(start+showUnitsBatch, len(units))]
+		if blocks, ok := showUnitsBatchProperties(ctx, scope, batch, properties); ok {
+			out = append(out, blocks...)
+			continue
+		}
+		for _, unit := range batch {
+			values, missing, err := showUnitProperties(ctx, scope, unit, properties...)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, unitProperties{values: values, missing: missing})
+		}
+	}
+	return out, nil
+}
+
+func showUnitsBatchProperties(ctx context.Context, scope systemctl.Scope, units, properties []string) ([]unitProperties, bool) {
+	if len(units) < 2 {
+		return nil, false
+	}
+	args := scope.ScopedArgs(append([]string{"show"}, units...)...)
+	for _, property := range properties {
+		args = append(args, "--property="+property)
+	}
+	stdout, _, err := runSystemctlShow(ctx, args...)
+	if err != nil {
+		return nil, false
+	}
+
+	blocks := make([]unitProperties, 0, len(units))
+	var current map[string]string
+	flush := func() {
+		if current != nil {
+			blocks = append(blocks, unitProperties{values: current, missing: current["LoadState"] == "not-found"})
+			current = nil
+		}
+	}
+	for _, line := range strings.Split(stdout, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			flush()
+			continue
+		}
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		if current == nil {
+			current = make(map[string]string, len(properties))
+		}
+		current[key] = strings.TrimSpace(value)
+	}
+	flush()
+
+	for _, block := range blocks {
+		if _, ok := block.values["LoadState"]; !ok {
+			return nil, false
+		}
+	}
+	return blocks, len(blocks) == len(units)
 }
 
 func collectStatusLogPeek(ctx context.Context, scope systemctl.Scope, serviceName string) string {
