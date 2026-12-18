@@ -433,6 +433,14 @@ func importInteractive(cmd *cobra.Command, cfgPath string, imported *config.File
 		return fmt.Errorf("merge failed: %w", err)
 	}
 
+	// Check the manager before saving: a saved merge would turn a retry into a
+	// duplicate-only import that never reconciles.
+	if !noApply {
+		if err := ensureSystemdBaseline(); err != nil {
+			return err
+		}
+	}
+
 	err = savePatchedConfig(cfgPath, existingRaw, existing, existing.Jobs[:existingCount], func(jobsNode *yaml.Node) error {
 		return appendJobNodes(jobsNode, existing.Jobs[existingCount:])
 	})
@@ -447,10 +455,6 @@ func importInteractive(cmd *cobra.Command, cfgPath string, imported *config.File
 			maybeAutoCommitConfig(cmd.Context(), cmd.ErrOrStderr(), cfgPath, existing, message)
 		}
 		return nil
-	}
-
-	if err := ensureSystemdBaseline(); err != nil {
-		return err
 	}
 
 	report, err := runSystemctlApply(cmd.Context(), existing)

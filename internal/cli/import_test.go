@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -734,5 +735,102 @@ func TestImportCrontabTreatsCRONTZLocalAsLocalTime(t *testing.T) {
 	}
 	if !strings.Contains(units.TimerContent, "OnCalendar=*-*-* 09:00:00\n") {
 		t.Fatalf("timer should use an unzoned local calendar:\n%s", units.TimerContent)
+	}
+}
+
+func TestImportInteractiveChecksBaselineBeforeSaving(t *testing.T) {
+	originalTTY := importOutputIsTTY
+	originalEnsure := ensureSystemdBaseline
+	originalApply := runSystemctlApply
+	t.Cleanup(func() {
+		importOutputIsTTY = originalTTY
+		ensureSystemdBaseline = originalEnsure
+		runSystemctlApply = originalApply
+	})
+	importOutputIsTTY = func(io.Writer) bool { return true }
+	t.Setenv("EDITOR", "true")
+
+	baselineErr := errors.New("systemd 246 is older than the required 247")
+	baselineOK := false
+	ensureSystemdBaseline = func() error {
+		if !baselineOK {
+			return baselineErr
+		}
+		return nil
+	}
+	var applied [][]string
+	runSystemctlApply = func(_ context.Context, cfg *config.File) (applyReport, error) {
+		ids := make([]string, 0, len(cfg.Jobs))
+		for _, job := range cfg.Jobs {
+			ids = append(ids, job.ID)
+		}
+		applied = append(applied, ids)
+		return applyReport{}, nil
+	}
+
+	runImport := func(cfgPath string, extra ...string) error {
+		cmd := NewRootCommand()
+		cmd.SetIn(strings.NewReader("@daily /bin/true\n"))
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		cmd.SetArgs(append([]string{"import", "--stdin", "--no-commit", "--config", cfgPath}, extra...))
+		return cmd.Execute()
+	}
+
+	// No config yet: a failed baseline leaves nothing behind.
+	freshPath := filepath.Join(t.TempDir(), "timertab.yaml")
+	if err := runImport(freshPath); !errors.Is(err, baselineErr) {
+		t.Fatalf("import error = %v, want baseline error", err)
+	}
+	if _, err := os.Stat(freshPath); !os.IsNotExist(err) {
+		t.Fatalf("failed import created %s (stat err = %v)", freshPath, err)
+	}
+
+	// Existing config stays byte-for-byte intact.
+	existingPath := filepath.Join(t.TempDir(), "timertab.yaml")
+	original := []byte("# keep me\nversion: 1\njobs:\n  - id: other\n    when: '@hourly'\n    run: 'echo other'\n")
+	if err := os.WriteFile(existingPath, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runImport(existingPath); !errors.Is(err, baselineErr) {
+		t.Fatalf("import error = %v, want baseline error", err)
+	}
+	if got, _ := os.ReadFile(existingPath); !bytes.Equal(got, original) {
+		t.Fatalf("config changed after failed import:\n%s", got)
+	}
+
+	// --no-apply never needs the manager.
+	noApplyPath := filepath.Join(t.TempDir(), "timertab.yaml")
+	if err := runImport(noApplyPath, "--no-apply"); err != nil {
+		t.Fatalf("--no-apply import error = %v", err)
+	}
+	if len(applied) != 0 {
+		t.Fatalf("--no-apply reconciled: %v", applied)
+	}
+
+	// Standalone conversion works without a manager.
+	stdoutPath := filepath.Join(t.TempDir(), "timertab.yaml")
+	if err := runImport(stdoutPath, "--stdout"); err != nil {
+		t.Fatalf("--stdout import error = %v", err)
+	}
+	if _, err := os.Stat(stdoutPath); !os.IsNotExist(err) {
+		t.Fatalf("--stdout import created %s", stdoutPath)
+	}
+
+	// After fixing the baseline the identical retry imports and reconciles once.
+	baselineOK = true
+	if err := runImport(existingPath); err != nil {
+		t.Fatalf("retry error = %v", err)
+	}
+	if len(applied) != 1 || len(applied[0]) != 2 {
+		t.Fatalf("applied = %v, want one reconcile of both jobs", applied)
+	}
+
+	// A duplicate-only import is still a no-op.
+	if err := runImport(existingPath); err != nil {
+		t.Fatalf("duplicate import error = %v", err)
+	}
+	if len(applied) != 1 {
+		t.Fatalf("duplicate import reconciled again: %v", applied)
 	}
 }

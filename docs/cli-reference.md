@@ -466,6 +466,7 @@ Merge behavior:
 Apply behavior:
 
 - In interactive mode, `--no-apply` saves the merged config without reconciling `systemd`.
+- Without `--no-apply`, the `systemd` baseline is checked before the merged config is saved, so a failed check leaves the config untouched and the import can be retried.
 - Successful saves auto-commit the config change (`timertab: import N job(s)`),
   including `--no-apply` saves, unless `--no-commit` is set or `git.auto_commit` is disabled.
 - Invalid editor output offers to edit again or quit and discard. EOF quits without saving.
