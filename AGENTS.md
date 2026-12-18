@@ -62,6 +62,7 @@ If the README/spec drift from the code, follow the code and update docs to match
 - Example:
   `git tag v1.2.3`
   `git push origin v1.2.3`
+- New configs reference `schema/v1.json` at the release named by `schema.V1Tag` (`schema/embed.go`). When a change alters the schema structurally (not just descriptions), set `V1Tag` to the upcoming release tag in the same change; `schema/embed_test.go` compares the tagged schema with the embedded one once that tag exists.
 
 ## Operational Safety
 

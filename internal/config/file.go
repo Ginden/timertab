@@ -7,9 +7,11 @@ import (
 	"os"
 
 	"gopkg.in/yaml.v3"
+
+	timertabschema "github.com/ginden/timertab/schema"
 )
 
-const DefaultTemplate = `$schema: "https://raw.githubusercontent.com/ginden/timertab/v1.1.0/schema/v1.json"
+const DefaultTemplate = `$schema: "` + timertabschema.V1URL + `"
 version: 1
 jobs:
   - name: "example"

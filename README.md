@@ -99,7 +99,7 @@ timertab -e
 This will open your `$EDITOR` with the config file. Add a job:
 
 ```yaml
-$schema: "https://raw.githubusercontent.com/ginden/timertab/v1.4.0/schema/v1.json"
+$schema: "https://raw.githubusercontent.com/ginden/timertab/v1.4.1/schema/v1.json"
 version: 1
 instance_id: work
 jobs:
@@ -113,7 +113,7 @@ Save and close: it just works.
 ### Big example
 
 ```yaml
-$schema: "https://raw.githubusercontent.com/ginden/timertab/v1.4.0/schema/v1.json"
+$schema: "https://raw.githubusercontent.com/ginden/timertab/v1.4.1/schema/v1.json"
 version: 1
 jobs:
   - name: backup documents

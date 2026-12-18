@@ -12,9 +12,10 @@ import (
 
 	"github.com/ginden/timertab/internal/config"
 	"github.com/ginden/timertab/internal/systemd"
+	"github.com/ginden/timertab/schema"
 )
 
-const defaultSchemaURL = "https://raw.githubusercontent.com/ginden/timertab/v1.1.0/schema/v1.json"
+const defaultSchemaURL = schema.V1URL
 
 func newEjectCommand() *cobra.Command {
 	var (

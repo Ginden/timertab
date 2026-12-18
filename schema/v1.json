@@ -1,5 +1,5 @@
 {
-  "$id": "https://raw.githubusercontent.com/ginden/timertab/v1.1.0/schema/v1.json",
+  "$id": "https://raw.githubusercontent.com/ginden/timertab/v1.4.1/schema/v1.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "timertab v1",
   "description": "Configuration file for timertab — manages native systemd timers from a crontab-like YAML config. The YAML config is the source of truth; generated .service and .timer unit files are derived artifacts.",
