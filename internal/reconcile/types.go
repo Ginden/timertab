@@ -13,10 +13,14 @@ type DesiredUnit struct {
 
 // ExistingUnit describes one discovered unit in the target systemd scope.
 // Managed should be true only when ownership marker metadata confirms timertab ownership.
+// A unit whose directory entry is a symlink (an alias, a mask or a dangling
+// link) is never managed: timertab only owns regular files it wrote.
 type ExistingUnit struct {
-	Name    string
-	Content string
-	Managed bool
+	Name       string
+	Content    string
+	Managed    bool
+	Symlink    bool
+	LinkTarget string
 }
 
 // Plan is a deterministic reconcile decision result.

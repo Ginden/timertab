@@ -97,6 +97,10 @@ func collectDoctorRows(unitDir string, targetUID uint32, instanceID string, jobs
 		}
 
 		path := filepath.Join(unitDir, name)
+		if entry.Type()&os.ModeSymlink != 0 {
+			rows = append(rows, doctorLinkRow(name, path))
+			continue
+		}
 		contentBytes, err := os.ReadFile(path)
 		if err != nil {
 			return nil, fmt.Errorf("read unit %q: %w", path, err)
@@ -119,6 +123,32 @@ func collectDoctorRows(unitDir string, targetUID uint32, instanceID string, jobs
 		return rows[i].Class < rows[j].Class
 	})
 	return rows, nil
+}
+
+// doctorLinkRow describes a link in the timertab namespace without following
+// it, so dangling links and masks are listed instead of failing the scan.
+// Reconcile never rewrites or prunes these entries.
+func doctorLinkRow(name, path string) doctorRow {
+	row := doctorRow{Unit: name, Class: "link", Instance: "-", JobID: "-", Path: path}
+	target, err := os.Readlink(path)
+	if err != nil {
+		row.Path = fmt.Sprintf("%s (unreadable link: %v)", path, err)
+		return row
+	}
+	switch {
+	case target == "/dev/null":
+		row.Class = "masked"
+	default:
+		resolved := target
+		if !filepath.IsAbs(resolved) {
+			resolved = filepath.Join(filepath.Dir(path), resolved)
+		}
+		if _, err := os.Stat(resolved); err != nil {
+			row.Class = "dangling-link"
+		}
+	}
+	row.Path = path + " -> " + target
+	return row
 }
 
 func printDoctorRows(cmd *cobra.Command, rows []doctorRow) {

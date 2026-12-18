@@ -234,6 +234,20 @@ func discoverExistingUnits(unitDir string, targetUID uint32, instanceID string) 
 		}
 
 		path := filepath.Join(unitDir, name)
+		// Never read through a link: an alias or a link to a generated file
+		// elsewhere is the operator's, and a dangling link has nothing to read.
+		if entry.Type()&os.ModeSymlink != 0 {
+			target, err := os.Readlink(path)
+			if err != nil {
+				return nil, fmt.Errorf("read link %q: %w", path, err)
+			}
+			existing = append(existing, reconcile.ExistingUnit{Name: name, Symlink: true, LinkTarget: target})
+			continue
+		}
+		if !entry.Type().IsRegular() {
+			continue
+		}
+
 		contentBytes, err := os.ReadFile(path)
 		if err != nil {
 			return nil, fmt.Errorf("read existing unit %q: %w", path, err)

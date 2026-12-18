@@ -163,6 +163,7 @@ Apply behavior:
 
 - Without `--no-apply`, `edit` checks the `systemd >= 247` baseline first.
 - On successful validation it writes the config file, reconciles unit files, reloads the target systemd manager when unit files changed, and enables/starts or disables/stops timers only when runtime state needs reconciliation.
+- Only regular unit files are managed. A symlink in the timertab namespace (an alias, a dangling link, or a mask) is never rewritten, disabled, or pruned; if a job's unit name is a symlink, `apply` and `diff` fail with a conflict before changing anything.
 - `@reboot`-only timers are enabled but not started during apply, so they do not fire immediately. Use `timertab trigger <id>` for an intentional immediate run.
 - An enabled job's timer counts as enabled only when its unit-file state is `enabled`. Runtime-only enablement (`enabled-runtime`, lost at reboot), `linked` and `alias` states get a persistent `systemctl enable`. Disabling removes both persistent and runtime enablement (`systemctl disable` and `systemctl disable --runtime`).
 - If validation fails, nothing is written or pruned.
@@ -282,6 +283,7 @@ Behavior:
 
 - Scans the current UID's systemd unit directory for `timertab-*` service and timer files.
 - Classifies units as `active-config`, `orphan-managed`, `managed-other-instance`, or `ejected-or-foreign`.
+- Lists symlinks in the namespace without following them as `link`, `dangling-link`, or `masked`, with the link target in the path column.
 - Does not call `systemctl` or mutate files.
 
 ## `timertab logs`

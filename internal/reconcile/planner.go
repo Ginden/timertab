@@ -29,7 +29,7 @@ func BuildPlan(targetUID uint32, instanceID string, desired []DesiredUnit, exist
 		}
 		existingByName[unit.Name] = unit
 
-		if unit.Managed && IsManagedUnitForUID(targetUID, instanceID, unit.Name) {
+		if unit.Managed && !unit.Symlink && IsManagedUnitForUID(targetUID, instanceID, unit.Name) {
 			managedExistingByName[unit.Name] = unit
 		}
 	}
@@ -39,6 +39,12 @@ func BuildPlan(targetUID uint32, instanceID string, desired []DesiredUnit, exist
 		existingUnit, exists := existingByName[name]
 		if !exists {
 			continue
+		}
+		if existingUnit.Symlink {
+			if existingUnit.LinkTarget == "/dev/null" {
+				return Plan{}, fmt.Errorf("refusing to replace masked unit %q: unmask it with `systemctl unmask` if timertab should manage it, or choose another job id", name)
+			}
+			return Plan{}, fmt.Errorf("refusing to replace symlink %q -> %q: timertab only manages regular unit files; remove the link or choose another job id", name, existingUnit.LinkTarget)
 		}
 		if existingUnit.Managed {
 			continue

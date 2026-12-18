@@ -2,6 +2,7 @@ package reconcile
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -85,4 +86,24 @@ func unitNames(units []DesiredUnit) []string {
 		out[idx] = unit.Name
 	}
 	return out
+}
+
+func TestBuildPlanNeverManagesSymlinks(t *testing.T) {
+	const (
+		desired = "timertab-u1000-demo.timer"
+		alias   = "timertab-u1000-alias.timer"
+	)
+	// Even with managed markers read from somewhere, a link is not pruned.
+	plan, err := BuildPlan(1000, "", nil, []ExistingUnit{{Name: alias, Managed: true, Symlink: true, LinkTarget: "/elsewhere"}})
+	if err != nil {
+		t.Fatalf("BuildPlan() error = %v", err)
+	}
+	if len(plan.Remove) != 0 {
+		t.Fatalf("Remove = %v, want links left alone", plan.Remove)
+	}
+
+	_, err = BuildPlan(1000, "", []DesiredUnit{{Name: desired, Content: "x"}}, []ExistingUnit{{Name: desired, Symlink: true, LinkTarget: "/dev/null"}})
+	if err == nil || !strings.Contains(err.Error(), "masked") {
+		t.Fatalf("BuildPlan() error = %v, want masked-unit conflict", err)
+	}
 }
