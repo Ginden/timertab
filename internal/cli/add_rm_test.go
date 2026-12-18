@@ -169,3 +169,30 @@ func TestRemoveCommandDeletesJobAndApplies(t *testing.T) {
 		t.Fatalf("stdout missing apply report:\n%s", stdout.String())
 	}
 }
+
+func TestAddCommandRejectsRelativeListExecutable(t *testing.T) {
+	originalEnsure := ensureSystemdBaseline
+	originalApply := runSystemctlApply
+	t.Cleanup(func() {
+		ensureSystemdBaseline = originalEnsure
+		runSystemctlApply = originalApply
+	})
+	ensureSystemdBaseline = func() error { return nil }
+	runSystemctlApply = func(context.Context, *config.File) (applyReport, error) {
+		t.Fatalf("apply must not run for an invalid executable")
+		return applyReport{}, nil
+	}
+
+	cfgPath := filepath.Join(t.TempDir(), "timertab.yaml")
+	cmd := NewRootCommand()
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetArgs([]string{"add", "--config", cfgPath, "--when", "@daily", "--", "./check", "--verbose"})
+
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "absolute path or a bare command name") {
+		t.Fatalf("Execute() error = %v, want relative executable error", err)
+	}
+	if _, err := os.Stat(cfgPath); !os.IsNotExist(err) {
+		t.Fatalf("config was written for an invalid job (stat err = %v)", err)
+	}
+}

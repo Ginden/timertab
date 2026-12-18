@@ -128,6 +128,21 @@ func (r RunCommand) Validate() error {
 	if strings.TrimSpace(argv[0]) == "" {
 		return fmt.Errorf("run executable is required")
 	}
+	return validateDirectExecutable(argv[0])
+}
+
+// validateDirectExecutable checks the first element of a list-form command
+// against the ExecStart= contract: systemd runs an absolute path, or resolves
+// a bare name through its own fixed search path. Other relative paths are not
+// resolved against WorkingDirectory=, and a leading -, @, :, + or ! is parsed
+// as an execution prefix even when quoted.
+func validateDirectExecutable(executable string) error {
+	if strings.ContainsAny(executable[:1], "-@:+!") {
+		return fmt.Errorf("run executable %q must not start with %q, which systemd treats as an ExecStart= prefix; use an absolute path", executable, executable[:1])
+	}
+	if !strings.HasPrefix(executable, "/") && strings.Contains(executable, "/") {
+		return fmt.Errorf("run executable %q must be an absolute path or a bare command name; systemd does not resolve relative paths against cwd (use an absolute path, or a string run such as %q)", executable, executable)
+	}
 	return nil
 }
 

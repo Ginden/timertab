@@ -172,6 +172,13 @@ run:
   - echo ok
 ```
 
+The first argv element must be an absolute path or a bare command name, which systemd
+resolves through its fixed search path. Relative paths such as `./check` are rejected
+because `ExecStart=` does not resolve them against `cwd`; use an absolute path or the
+string form (`run: ./check` with `cwd`). The executable must not start with `-`, `@`,
+`:`, `+` or `!`, which systemd parses as execution prefixes even when quoted. Later
+arguments are passed literally.
+
 Generated command directives escape dollars for systemd so shell expansion happens
 inside the shell and explicit argv retains literal dollars. Commands, environment
 values, working directories, and raw directive values must not contain NUL bytes.

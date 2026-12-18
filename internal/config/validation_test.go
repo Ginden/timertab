@@ -217,3 +217,27 @@ func TestValidateWorkingDirectory(t *testing.T) {
 		t.Fatalf("Validate() = %v, want cwd field error", err)
 	}
 }
+
+func TestValidateListFormExecutable(t *testing.T) {
+	for _, run := range []RunCommand{
+		ExecCommand("/usr/bin/env", "bash"),
+		ExecCommand("true"),
+		ExecCommand("/opt/only-on-target/bin/check"),
+		ExecCommand("/bin/echo", "-n", "+x", "@y"),
+		ShellCommand("./check"),
+	} {
+		if err := run.Validate(); err != nil {
+			t.Errorf("Validate(%v) = %v, want nil", run.Argv(), err)
+		}
+	}
+	for _, executable := range []string{"./check", "bin/check", "-/bin/false", "@/bin/true", ":/bin/true", "+/bin/true", "!/bin/true", "!!/bin/true"} {
+		if err := ExecCommand(executable).Validate(); err == nil {
+			t.Errorf("Validate([%q]) = nil, want error", executable)
+		}
+	}
+
+	_, err := LoadFromBytes([]byte("version: 1\njobs:\n  - id: rel\n    when: '@daily'\n    cwd: /srv\n    run: ['./check']\n"))
+	if err == nil || !strings.Contains(err.Error(), "absolute path or a bare command name") {
+		t.Fatalf("LoadFromBytes() error = %v, want relative executable error", err)
+	}
+}

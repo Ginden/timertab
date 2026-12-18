@@ -50,6 +50,18 @@ func TestRenderedUnitsVerifyWithSystemdAnalyze(t *testing.T) {
 				},
 			},
 		},
+		{
+			ID:   "bare-name-and-dash-args",
+			When: config.ScheduleList{"@daily"},
+			Cwd:  "/var/lib/weekly reports",
+			Run:  config.ExecCommand("echo", "-n", "+literal", "@x"),
+		},
+		{
+			ID:   "home-cwd",
+			When: config.ScheduleList{"@daily"},
+			Cwd:  "~",
+			Run:  config.ExecCommand("/bin/true"),
+		},
 	}
 
 	unitPaths := make([]string, 0, len(jobs)*2)
