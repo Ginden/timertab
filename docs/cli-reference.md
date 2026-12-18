@@ -163,6 +163,8 @@ Apply behavior:
 
 - Without `--no-apply`, `edit` checks the `systemd >= 247` baseline first.
 - On successful validation it writes the config file, reconciles unit files, reloads the target systemd manager when unit files changed, and enables/starts or disables/stops timers only when runtime state needs reconciliation.
+- Pruning disables and stops every stale timer before removing any unit file, so a manager failure leaves the definitions in place for a retry.
+- Before changing unit files, apply records a pending reload in a hidden `.timertab-<instance>-u<uid>.reload-pending` file in the unit directory and clears it only after `daemon-reload` succeeds. A later apply finishes that reload even when no unit files remain, for example after removing the last job.
 - Only regular unit files are managed. A symlink in the timertab namespace (an alias, a dangling link, or a mask) is never rewritten, disabled, or pruned; if a job's unit name is a symlink, `apply` and `diff` fail with a conflict before changing anything.
 - `@reboot`-only timers are enabled but not started during apply, so they do not fire immediately. Use `timertab trigger <id>` for an intentional immediate run.
 - An enabled job's timer counts as enabled only when its unit-file state is `enabled`. Runtime-only enablement (`enabled-runtime`, lost at reboot), `linked` and `alias` states get a persistent `systemctl enable`. Disabling removes both persistent and runtime enablement (`systemctl disable` and `systemctl disable --runtime`).

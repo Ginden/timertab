@@ -68,22 +68,39 @@ func Apply(ctx context.Context, req ApplyRequest, mutator Mutator) (Plan, error)
 }
 
 // ExecutePrune performs safe stale-unit removal in deterministic order.
+//
+// Every stale timer is disabled and stopped before any file is removed, so a
+// manager failure leaves all service and timer definitions in place for a
+// retry. Timer files are then removed before services, so an interrupted
+// removal never leaves a timer pointing at a missing service.
 func ExecutePrune(ctx context.Context, targetUID uint32, instanceID string, units []string, mutator Mutator) error {
 	for _, unit := range units {
 		if !IsManagedUnitForUID(targetUID, instanceID, unit) {
 			return fmt.Errorf("refusing to prune unmanaged or foreign unit %q", unit)
 		}
+	}
 
-		// Disable/stop are timer-specific operations; services are removed
-		// directly after file removal and daemon-reload.
+	timers := make([]string, 0, len(units))
+	services := make([]string, 0, len(units))
+	for _, unit := range units {
 		if strings.HasSuffix(unit, ".timer") {
-			if err := mutator.DisableUnit(ctx, unit); err != nil {
-				return fmt.Errorf("disable stale unit %q: %w", unit, err)
-			}
-			if err := mutator.StopUnit(ctx, unit); err != nil {
-				return fmt.Errorf("stop stale unit %q: %w", unit, err)
-			}
+			timers = append(timers, unit)
+		} else {
+			services = append(services, unit)
 		}
+	}
+
+	// Disable/stop are timer-specific operations; services are removed
+	// directly after file removal and daemon-reload.
+	for _, unit := range timers {
+		if err := mutator.DisableUnit(ctx, unit); err != nil {
+			return fmt.Errorf("disable stale unit %q: %w", unit, err)
+		}
+		if err := mutator.StopUnit(ctx, unit); err != nil {
+			return fmt.Errorf("stop stale unit %q: %w", unit, err)
+		}
+	}
+	for _, unit := range append(timers, services...) {
 		if err := mutator.RemoveUnitFile(unit); err != nil {
 			return fmt.Errorf("remove stale unit file %q: %w", unit, err)
 		}

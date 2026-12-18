@@ -87,9 +87,15 @@ func applyEditedConfig(ctx context.Context, cfg *config.File) (applyReport, erro
 
 	scope := systemctl.ScopeForUID(targetUID)
 	executor := newSystemctlExecutor(targetUID)
+	reloadMarker := reloadPendingMarkerPath(unitDir, targetUID, instanceID)
+	reloadPending, err := pathExists(reloadMarker)
+	if err != nil {
+		return applyReport{}, err
+	}
 	mutator := &filesystemMutator{
-		unitDir:  unitDir,
-		executor: executor,
+		unitDir:      unitDir,
+		executor:     executor,
+		reloadMarker: reloadMarker,
 	}
 
 	plan, err := reconcile.Apply(ctx, reconcile.ApplyRequest{
@@ -108,9 +114,17 @@ func applyEditedConfig(ctx context.Context, cfg *config.File) (applyReport, erro
 	}
 
 	systemctlPlan := buildSystemctlPlan(desiredState, plan, unitStates)
+	// A marker left by an earlier apply means unit files changed (possibly the
+	// last ones were deleted) without a successful reload.
+	systemctlPlan.ReloadDaemon = systemctlPlan.ReloadDaemon || reloadPending
 	progress.PrintfLevel(ctx, 2, "timertab: applying systemd manager operations")
 	if err := systemctl.RunPlan(ctx, executor, systemctlPlan); err != nil {
 		return applyReport{}, err
+	}
+	if systemctlPlan.ReloadDaemon {
+		if err := os.Remove(reloadMarker); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return applyReport{}, fmt.Errorf("clear pending reload marker: %w", err)
+		}
 	}
 
 	report, err := buildApplyReport(targetUID, unitDir, plan, systemctlPlan)
@@ -460,8 +474,47 @@ func isStartedTimerActiveState(state string) bool {
 }
 
 type filesystemMutator struct {
-	unitDir  string
-	executor systemctl.Executor
+	unitDir      string
+	executor     systemctl.Executor
+	reloadMarker string
+}
+
+// reloadPendingMarkerPath names a hidden file in the unit directory that
+// records unit-file changes the manager has not reloaded yet. systemd ignores
+// it because it has no unit suffix. It is scoped by UID and instance.
+func reloadPendingMarkerPath(unitDir string, targetUID uint32, instanceID string) string {
+	if strings.TrimSpace(instanceID) == "" {
+		instanceID = config.DefaultInstanceID
+	}
+	return filepath.Join(unitDir, fmt.Sprintf(".timertab-%s-u%d.reload-pending", strings.TrimSpace(instanceID), targetUID))
+}
+
+// markReloadPending records, before the first unit-file change, that a reload
+// is owed. It survives a failed apply, so a later apply completes the reload
+// even when no unit files remain to show that anything changed.
+func (m *filesystemMutator) markReloadPending() error {
+	if m.reloadMarker == "" {
+		return nil
+	}
+	if err := os.MkdirAll(m.unitDir, 0o755); err != nil {
+		return err
+	}
+	file, err := os.OpenFile(m.reloadMarker, os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return fmt.Errorf("record pending reload: %w", err)
+	}
+	return file.Close()
+}
+
+func pathExists(path string) (bool, error) {
+	_, err := os.Lstat(path)
+	if err == nil {
+		return true, nil
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return false, err
 }
 
 func (m *filesystemMutator) WriteUnit(_ context.Context, unit reconcile.DesiredUnit) error {
@@ -470,7 +523,7 @@ func (m *filesystemMutator) WriteUnit(_ context.Context, unit reconcile.DesiredU
 		return err
 	}
 
-	if err := os.MkdirAll(m.unitDir, 0o755); err != nil {
+	if err := m.markReloadPending(); err != nil {
 		return err
 	}
 
@@ -522,6 +575,9 @@ func (m *filesystemMutator) StopUnit(ctx context.Context, unitName string) error
 func (m *filesystemMutator) RemoveUnitFile(unitName string) error {
 	path, err := unitFilePath(m.unitDir, unitName)
 	if err != nil {
+		return err
+	}
+	if err := m.markReloadPending(); err != nil {
 		return err
 	}
 
