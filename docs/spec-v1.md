@@ -132,6 +132,14 @@ not calendar schedules and are unaffected.
 Omit `tz` to use the service manager's local time; the pseudo-zone `Local` is rejected, and
 `CRON_TZ=Local` imports as a job without `tz`.
 
+### 4.2.2 `cwd`
+
+`cwd` sets `WorkingDirectory=`. It must be an absolute path or exactly `~` (the user's home
+directory). Paths may contain spaces, backslashes and `%`; they are written literally, with
+`%` escaped as `%%`. Validation rejects relative paths, `..` components, control characters,
+and trailing whitespace or backslashes, which systemd cannot read back unchanged. The
+directory does not need to exist when the config is validated.
+
 ### 4.3 `run`
 
 `run` accepts either:

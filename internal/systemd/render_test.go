@@ -524,11 +524,11 @@ func TestSystemdQuotedEscapesControlCharacters(t *testing.T) {
 	}
 }
 
-func TestSystemdPathEscapesWhitespaceWithoutQuotes(t *testing.T) {
+func TestSystemdPathKeepsPathLiteralExceptSpecifiers(t *testing.T) {
 	t.Parallel()
 
 	got := systemdPath(`/var/lib/timertab jobs\current%done`)
-	want := `/var/lib/timertab\x20jobs\\current%%done`
+	want := `/var/lib/timertab jobs\current%%done`
 	if got != want {
 		t.Fatalf("systemdPath() = %q, want %q", got, want)
 	}

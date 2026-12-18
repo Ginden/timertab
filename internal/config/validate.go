@@ -396,8 +396,10 @@ func validateJob(job Job) error {
 	if err := validateEnv(job.Env); err != nil {
 		return fmt.Errorf("env: %w", err)
 	}
-	if strings.ContainsRune(job.Cwd, '\x00') {
-		return fmt.Errorf("cwd must not contain NUL bytes")
+	if job.Cwd != "" {
+		if err := validateWorkingDirectory(job.Cwd); err != nil {
+			return fmt.Errorf("cwd: %w", err)
+		}
 	}
 	if err := validateJitter(job.Jitter); err != nil {
 		return fmt.Errorf("jitter: %w", err)
@@ -416,6 +418,38 @@ func validateJob(job Job) error {
 	if job.OnFailure != nil {
 		if err := validateHook(*job.OnFailure); err != nil {
 			return fmt.Errorf("on_failure: %w", err)
+		}
+	}
+	return nil
+}
+
+// validateWorkingDirectory accepts the values systemd's WorkingDirectory=
+// parser reads back unchanged: "~" or a normalized absolute path. The parser
+// takes the rest of the line literally (only % specifiers are escaped when
+// rendering), so leading/trailing blanks, a trailing backslash (line
+// continuation) and control characters cannot be represented. The directory
+// itself may exist only on the target machine.
+func validateWorkingDirectory(cwd string) error {
+	if cwd == "~" {
+		return nil
+	}
+	if !strings.HasPrefix(cwd, "/") {
+		return fmt.Errorf("%q must be an absolute path or \"~\" for the home directory", cwd)
+	}
+	for _, r := range cwd {
+		if unicode.IsControl(r) {
+			return fmt.Errorf("%q must not contain control characters such as newlines or tabs", cwd)
+		}
+	}
+	if strings.TrimRightFunc(cwd, unicode.IsSpace) != cwd {
+		return fmt.Errorf("%q must not end with whitespace", cwd)
+	}
+	if strings.HasSuffix(cwd, "\\") {
+		return fmt.Errorf("%q must not end with a backslash", cwd)
+	}
+	for _, part := range strings.Split(cwd, "/") {
+		if part == ".." {
+			return fmt.Errorf("%q must not contain \"..\" components", cwd)
 		}
 	}
 	return nil

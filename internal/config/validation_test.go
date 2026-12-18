@@ -189,3 +189,31 @@ func TestScheduleValidationAccepted(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateWorkingDirectory(t *testing.T) {
+	for _, cwd := range []string{"/srv/weekly reports", `/srv/back\slash`, "/srv/100%", "~", "/tmp/./x", "/opt/only-on-target"} {
+		if err := validateWorkingDirectory(cwd); err != nil {
+			t.Errorf("validateWorkingDirectory(%q) = %v, want nil", cwd, err)
+		}
+	}
+	for cwd, want := range map[string]string{
+		"relative":     "absolute path",
+		"~/projects":   "absolute path",
+		"/srv/../etc":  `".."`,
+		"/srv/a\nb":    "control characters",
+		"/srv/a\tb":    "control characters",
+		"/srv/trail ":  "end with whitespace",
+		`/srv/trail\`:  "end with a backslash",
+		"/srv/nul\x00": "control characters",
+	} {
+		err := validateWorkingDirectory(cwd)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("validateWorkingDirectory(%q) = %v, want error containing %q", cwd, err, want)
+		}
+	}
+
+	cfg := &File{Version: 1, Jobs: []Job{{ID: "rel", When: ScheduleList{"@daily"}, Cwd: "relative", Run: ShellCommand("true")}}}
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "cwd:") {
+		t.Fatalf("Validate() = %v, want cwd field error", err)
+	}
+}

@@ -232,7 +232,7 @@
         "cwd": {
           "type": "string",
           "minLength": 1,
-          "description": "Working directory for the job. Maps to systemd WorkingDirectory= directive.",
+          "description": "Working directory for the job: an absolute path, or ~ for the home directory. Maps to systemd WorkingDirectory=; the directory may exist only on the target machine.",
           "pattern": "^[^\u0000]*$"
         },
         "enabled": {

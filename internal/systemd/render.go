@@ -404,30 +404,10 @@ func systemdQuoted(value string) string {
 	return `"` + replacer.Replace(value) + `"`
 }
 
+// systemdPath renders a validated path for WorkingDirectory=, which systemd
+// reads literally apart from % specifiers.
 func systemdPath(value string) string {
-	var b strings.Builder
-	b.Grow(len(value))
-
-	for _, r := range value {
-		switch r {
-		case '\\':
-			b.WriteString(`\\`)
-		case '%':
-			b.WriteString(`%%`)
-		case ' ':
-			b.WriteString(`\x20`)
-		case '\n':
-			b.WriteString(`\n`)
-		case '\r':
-			b.WriteString(`\r`)
-		case '\t':
-			b.WriteString(`\t`)
-		default:
-			b.WriteRune(r)
-		}
-	}
-
-	return b.String()
+	return strings.ReplaceAll(value, "%", "%%")
 }
 
 // formatTimespan renders a positive duration in systemd.time(7) timespan syntax,
