@@ -205,7 +205,6 @@
         "tz": {
           "type": "string",
           "minLength": 1,
-          "not": { "const": "Local" },
           "description": "IANA time zone name for this job's calendar schedules, e.g. 'UTC' or 'America/New_York'. Omit for local time ('Local' is rejected). @reboot schedules are unaffected."
         },
         "run": {
