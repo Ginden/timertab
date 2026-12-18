@@ -201,8 +201,8 @@ func TestStatusCommandForRootUsesSystemManager(t *testing.T) {
 	}
 
 	want := [][]string{
-		{"show", rendered.TimerName, "--property=LastTriggerUSec", "--property=NextElapseUSecRealtime", "--property=LoadState"},
-		{"show", rendered.ServiceName, "--property=Result", "--property=LoadState"},
+		{"show", rendered.TimerName, "--property=LastTriggerUSec", "--property=LastTriggerUSecMonotonic", "--property=NextElapseUSecRealtime", "--property=LoadState"},
+		{"show", rendered.ServiceName, "--property=Result", "--property=ExecMainStartTimestamp", "--property=ExecMainStartTimestampMonotonic", "--property=LoadState"},
 	}
 	if len(calls) != len(want) {
 		t.Fatalf("runSystemctlShow call count = %d, want %d (%v)", len(calls), len(want), calls)
@@ -617,5 +617,171 @@ func TestStatusCommandRejectsJSONForDetailedView(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "--json is only supported for summary status") {
 		t.Fatalf("error = %q", err.Error())
+	}
+}
+
+func TestLatestStatusRunUsesServiceStarts(t *testing.T) {
+	const (
+		scheduled = "Fri 2026-03-06 10:00:00 CET"
+		manual    = "Fri 2026-03-06 10:30:15 CET"
+	)
+	cases := []struct {
+		name          string
+		timer         map[string]string
+		timerMissing  bool
+		service       map[string]string
+		wantDisplay   string
+		wantResult    string
+		serviceResult string
+	}{
+		{
+			name:          "manual run before the first timer event",
+			timer:         map[string]string{"LastTriggerUSec": "n/a", "LastTriggerUSecMonotonic": "0"},
+			service:       map[string]string{"ExecMainStartTimestamp": manual, "ExecMainStartTimestampMonotonic": "900"},
+			serviceResult: "success",
+			wantDisplay:   "Fri 2026-03-06 10:30:15 CET",
+			wantResult:    "pass",
+		},
+		{
+			name:          "manual failure",
+			timer:         map[string]string{"LastTriggerUSec": "n/a", "LastTriggerUSecMonotonic": "0"},
+			service:       map[string]string{"ExecMainStartTimestamp": manual, "ExecMainStartTimestampMonotonic": "900"},
+			serviceResult: "exit-code",
+			wantDisplay:   "Fri 2026-03-06 10:30:15 CET",
+			wantResult:    "fail",
+		},
+		{
+			name:          "manual run after a scheduled run",
+			timer:         map[string]string{"LastTriggerUSec": scheduled, "LastTriggerUSecMonotonic": "500"},
+			service:       map[string]string{"ExecMainStartTimestamp": manual, "ExecMainStartTimestampMonotonic": "900"},
+			serviceResult: "success",
+			wantDisplay:   "Fri 2026-03-06 10:30:15 CET",
+			wantResult:    "pass",
+		},
+		{
+			name:          "scheduled trigger from before the last boot",
+			timer:         map[string]string{"LastTriggerUSec": scheduled, "LastTriggerUSecMonotonic": "0"},
+			service:       map[string]string{"ExecMainStartTimestamp": "n/a", "ExecMainStartTimestampMonotonic": "0"},
+			serviceResult: "success",
+			wantDisplay:   "Fri 2026-03-06 10:00 CET",
+			wantResult:    "pass",
+		},
+		{
+			name:          "never ran",
+			timer:         map[string]string{"LastTriggerUSec": "n/a", "LastTriggerUSecMonotonic": "0"},
+			service:       map[string]string{"ExecMainStartTimestamp": "n/a", "ExecMainStartTimestampMonotonic": "0"},
+			serviceResult: "success",
+			wantDisplay:   "unknown",
+			wantResult:    "never ran",
+		},
+		{
+			name:          "history unavailable",
+			timer:         map[string]string{},
+			service:       map[string]string{},
+			serviceResult: "success",
+			wantDisplay:   "unknown",
+			wantResult:    "never ran",
+		},
+		{
+			name:          "missing timer with manual run",
+			timerMissing:  true,
+			service:       map[string]string{"ExecMainStartTimestamp": manual, "ExecMainStartTimestampMonotonic": "900"},
+			serviceResult: "success",
+			wantDisplay:   "Fri 2026-03-06 10:30:15 CET",
+			wantResult:    "pass",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			run := latestStatusRun(tc.timer, tc.timerMissing, tc.service, false)
+			if run.display != tc.wantDisplay {
+				t.Errorf("display = %q, want %q", run.display, tc.wantDisplay)
+			}
+			if got := statusResultValue(tc.serviceResult, false, run.never); got != tc.wantResult {
+				t.Errorf("result = %q, want %q", got, tc.wantResult)
+			}
+		})
+	}
+
+	if run := latestStatusRun(map[string]string{"LastTriggerUSec": scheduled}, false, nil, true); run.display != "Fri 2026-03-06 10:00 CET" {
+		t.Errorf("missing service: display = %q, want the timer trigger", run.display)
+	}
+}
+
+func TestStatusReportsManualTriggerInTableJSONAndDetail(t *testing.T) {
+	originalResolveConfigPath := resolveConfigPath
+	originalResolveCurrentUID := resolveCurrentUID
+	originalRunSystemctlShow := runSystemctlShow
+	originalRunJournalctl := runJournalctl
+	t.Cleanup(func() {
+		resolveConfigPath = originalResolveConfigPath
+		resolveCurrentUID = originalResolveCurrentUID
+		runSystemctlShow = originalRunSystemctlShow
+		runJournalctl = originalRunJournalctl
+	})
+	resolveCurrentUID = func() (uint32, error) { return 1000, nil }
+	runJournalctl = func(context.Context, io.Reader, io.Writer, io.Writer, ...string) error { return nil }
+
+	cfgPath := filepath.Join(t.TempDir(), "timertab.yaml")
+	cfg := &config.File{Version: 1, Jobs: []config.Job{{ID: "demo", When: config.ScheduleList{"@daily"}, Run: config.ShellCommand("true")}}}
+	if err := saveConfig(cfgPath, cfg); err != nil {
+		t.Fatal(err)
+	}
+	resolveConfigPath = func(string) (string, error) { return cfgPath, nil }
+	rendered, err := systemd.RenderJobUnits(1000, config.DefaultInstanceID, cfg.Jobs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	runSystemctlShow = func(_ context.Context, args ...string) (string, string, error) {
+		switch args[2] {
+		case rendered.TimerName:
+			return "LoadState=loaded\nLastTriggerUSec=n/a\nLastTriggerUSecMonotonic=0\nNextElapseUSecRealtime=Sat 2026-03-07 00:00:00 CET\n", "", nil
+		case rendered.ServiceName:
+			return "LoadState=loaded\nResult=success\nExecMainStartTimestamp=Fri 2026-03-06 10:30:15 CET\nExecMainStartTimestampMonotonic=900\n", "", nil
+		}
+		return "", "", fmt.Errorf("unexpected args %v", args)
+	}
+
+	run := func(args ...string) string {
+		stdout := &bytes.Buffer{}
+		cmd := NewRootCommand()
+		cmd.SetOut(stdout)
+		cmd.SetErr(&bytes.Buffer{})
+		cmd.SetArgs(append([]string{"--color=never"}, args...))
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		return stdout.String()
+	}
+
+	var payload statusJSONPayload
+	if err := json.Unmarshal([]byte(run("status", "--json")), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload.Jobs) != 1 || payload.Jobs[0].LastRun != "Fri 2026-03-06 10:30:15 CET" || payload.Jobs[0].Result != "pass" {
+		t.Fatalf("status --json = %+v, want the manual run with a pass", payload.Jobs)
+	}
+	if table := run("status"); !strings.Contains(table, "10:30:15") || !strings.Contains(table, "pass") {
+		t.Fatalf("status table:\n%s", table)
+	}
+	if detail := run("status", "demo"); !strings.Contains(detail, "last run      Fri 2026-03-06 10:30:15 CET") || !strings.Contains(detail, "Result: PASS") {
+		t.Fatalf("status detail:\n%s", detail)
+	}
+}
+
+func TestStatusMonotonicParsesNumbersAndTimespans(t *testing.T) {
+	for raw, want := range map[string]uint64{
+		"361110462536":           361110462536,
+		"4d 4h 18min 30.458896s": 361110458896,
+		"0":                      0,
+		"1min 5.5s":              65_500_000,
+		"250ms":                  250_000,
+		"n/a":                    0,
+		"":                       0,
+		"4d garbage":             0,
+	} {
+		if got := statusMonotonic(raw); got != want {
+			t.Errorf("statusMonotonic(%q) = %d, want %d", raw, got, want)
+		}
 	}
 }

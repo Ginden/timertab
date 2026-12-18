@@ -248,6 +248,8 @@ Summary mode:
 - `timertab status` prints one row per configured job.
 - Columns are `id`, `last_run`, `next_trigger`, and `result`.
 - `result` is normalized to `pass`, `fail`, `never ran`, or `unknown`.
+- `last_run` is the later of the timer's last trigger and the service's last start, so runs started with `timertab trigger` count. Service start times are known only since the service manager started; `next_trigger` always comes from the timer.
+- `never ran` means neither the timer nor the service has a recorded run, even though the service reports the default `success` result.
 - `--json` is only supported in summary mode; `status <id> --json` fails even when the config is missing.
 - When the config file is missing, a notice goes to stderr; with `--json`, stdout still carries `{"jobs":[]}`.
 - Units with `LoadState=not-found` are treated as missing, including when `systemctl show` exits successfully.

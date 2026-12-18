@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -171,22 +172,22 @@ func collectStatusRows(ctx context.Context, scope systemctl.Scope, targetUID uin
 			return nil, err
 		}
 
-		timerProps, timerMissing, err := showUnitProperties(ctx, scope, rendered.TimerName, "LastTriggerUSec", "NextElapseUSecRealtime")
+		timerProps, timerMissing, err := showUnitProperties(ctx, scope, rendered.TimerName, "LastTriggerUSec", "LastTriggerUSecMonotonic", "NextElapseUSecRealtime")
 		if err != nil {
 			return nil, err
 		}
 
-		serviceProps, serviceMissing, err := showUnitProperties(ctx, scope, rendered.ServiceName, "Result")
+		serviceProps, serviceMissing, err := showUnitProperties(ctx, scope, rendered.ServiceName, "Result", "ExecMainStartTimestamp", "ExecMainStartTimestampMonotonic")
 		if err != nil {
 			return nil, err
 		}
 
-		lastRunRaw := timerProps["LastTriggerUSec"]
+		run := latestStatusRun(timerProps, timerMissing, serviceProps, serviceMissing)
 		rows = append(rows, statusRow{
 			ID:          job.ID,
-			LastRun:     statusTimeValue(lastRunRaw, timerMissing),
+			LastRun:     run.display,
 			NextTrigger: statusTimeValue(timerProps["NextElapseUSecRealtime"], timerMissing),
-			Result:      statusResultValue(serviceProps["Result"], serviceMissing, statusTimeUnknown(lastRunRaw, timerMissing)),
+			Result:      statusResultValue(serviceProps["Result"], serviceMissing, run.never),
 		})
 	}
 
@@ -204,6 +205,8 @@ func collectStatusDetail(ctx context.Context, cfgPath, unitDir string, scope sys
 		"ActiveState",
 		"SubState",
 		"Result",
+		"ExecMainStartTimestamp",
+		"ExecMainStartTimestampMonotonic",
 		"FragmentPath",
 		"UnitFileState",
 	)
@@ -216,6 +219,7 @@ func collectStatusDetail(ctx context.Context, cfgPath, unitDir string, scope sys
 		"ActiveState",
 		"SubState",
 		"LastTriggerUSec",
+		"LastTriggerUSecMonotonic",
 		"NextElapseUSecRealtime",
 		"FragmentPath",
 		"UnitFileState",
@@ -269,14 +273,15 @@ func printStatusDetail(cmd *cobra.Command, detail statusDetail) {
 	out := cmd.OutOrStdout()
 	policy := commandOutputPolicy(cmd)
 	jobYAML := mustMarshalStatusYAML(detail.Job)
-	result := statusResultValue(detail.ServiceProps["Result"], detail.ServiceMissing, statusTimeUnknown(detail.TimerProps["LastTriggerUSec"], detail.TimerMissing))
+	run := latestStatusRun(detail.TimerProps, detail.TimerMissing, detail.ServiceProps, detail.ServiceMissing)
+	result := statusResultValue(detail.ServiceProps["Result"], detail.ServiceMissing, run.never)
 
 	printStatusHeadline(policy, out, detail.Job.ID, detail.Job.Name, result)
 	printStatusTableSection(policy, out, "Overview", []string{"field", "value"}, [][]string{
 		{"job", detail.Job.ID},
 		{"name", statusDisplayName(detail.Job.Name)},
 		{"result", colorizeStatusResult(policy, out, result)},
-		{"last run", statusTimeValue(detail.TimerProps["LastTriggerUSec"], detail.TimerMissing)},
+		{"last run", run.display},
 		{"next trigger", statusTimeValue(detail.TimerProps["NextElapseUSecRealtime"], detail.TimerMissing)},
 		{"config", detail.ConfigPath},
 		{"unit dir", detail.UnitDir},
@@ -463,6 +468,88 @@ func statusTimeValue(raw string, missing bool) string {
 	}
 	trimmed := strings.TrimSpace(raw)
 	return statusWholeMinuteTimestampPattern.ReplaceAllString(trimmed, `$1$2`)
+}
+
+type statusRun struct {
+	display string
+	never   bool
+}
+
+// latestStatusRun picks the most recent evidence that the job ran: the timer's
+// last trigger, or the service's own start, which also covers runs started
+// directly with `timertab trigger`. The service start time is only known for
+// the current manager lifetime, so the two are ordered by their monotonic
+// timestamps; a trigger from before the last boot has a zero monotonic value.
+// The next trigger always comes from the timer.
+func latestStatusRun(timerProps map[string]string, timerMissing bool, serviceProps map[string]string, serviceMissing bool) statusRun {
+	timerRaw := timerProps["LastTriggerUSec"]
+	timerRan := !statusTimeUnknown(timerRaw, timerMissing)
+
+	serviceMono := statusMonotonic(serviceProps["ExecMainStartTimestampMonotonic"])
+	serviceRan := !serviceMissing && serviceMono > 0 && !statusTimeUnknown(serviceProps["ExecMainStartTimestamp"], false)
+
+	switch {
+	case serviceRan && (!timerRan || serviceMono >= statusMonotonic(timerProps["LastTriggerUSecMonotonic"])):
+		return statusRun{display: statusTimeValue(serviceProps["ExecMainStartTimestamp"], false)}
+	case timerRan:
+		return statusRun{display: statusTimeValue(timerRaw, false)}
+	default:
+		return statusRun{display: "unknown", never: true}
+	}
+}
+
+// statusMonotonic reads a monotonic timestamp in microseconds. systemctl show
+// prints ExecMainStartTimestampMonotonic as a plain number but formats
+// LastTriggerUSecMonotonic as a timespan such as "4d 4h 18min 30.458896s".
+// Unreadable values count as zero, i.e. no run in this manager's lifetime.
+func statusMonotonic(raw string) uint64 {
+	trimmed := strings.TrimSpace(raw)
+	if value, err := strconv.ParseUint(trimmed, 10, 64); err == nil {
+		return value
+	}
+
+	var total uint64
+	matches := statusTimespanPart.FindAllStringSubmatchIndex(trimmed, -1)
+	consumed := 0
+	for _, m := range matches {
+		if strings.TrimSpace(trimmed[consumed:m[0]]) != "" {
+			return 0
+		}
+		consumed = m[1]
+		whole, err := strconv.ParseUint(trimmed[m[2]:m[3]], 10, 64)
+		if err != nil {
+			return 0
+		}
+		unit := statusTimespanUnits[trimmed[m[6]:m[7]]]
+		total += whole * unit
+		if m[4] >= 0 {
+			fraction := trimmed[m[4]+1 : m[5]]
+			scale := unit
+			for _, digit := range fraction {
+				scale /= 10
+				total += uint64(digit-'0') * scale
+			}
+		}
+	}
+	if len(matches) == 0 || strings.TrimSpace(trimmed[consumed:]) != "" {
+		return 0
+	}
+	return total
+}
+
+var statusTimespanPart = regexp.MustCompile(`(\d+)(\.\d+)?(month|min|ms|us|μs|y|w|d|h|s)`)
+
+var statusTimespanUnits = map[string]uint64{
+	"y":     31_557_600_000_000,
+	"month": 2_629_800_000_000,
+	"w":     604_800_000_000,
+	"d":     86_400_000_000,
+	"h":     3_600_000_000,
+	"min":   60_000_000,
+	"s":     1_000_000,
+	"ms":    1_000,
+	"us":    1,
+	"μs":    1,
 }
 
 func statusTimeUnknown(raw string, missing bool) bool {
