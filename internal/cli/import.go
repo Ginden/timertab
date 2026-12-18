@@ -213,8 +213,14 @@ func importCrontab(raw string) (*config.File, []string, error) {
 			continue
 		}
 
+		name := prevComment
+		if runes := []rune(name); len(runes) > config.MaxNameLength {
+			name = strings.TrimSpace(string(runes[:config.MaxNameLength-1])) + "…"
+			warnings = append(warnings, fmt.Sprintf("line %d: preceding comment truncated to %d characters for the job name", lineNo, config.MaxNameLength))
+		}
+
 		job := config.Job{
-			Name: prevComment,
+			Name: name,
 			When: config.ScheduleList{schedule},
 			TZ:   currentTZ,
 			Run:  config.ShellCommand(command),

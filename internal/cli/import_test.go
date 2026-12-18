@@ -3,10 +3,16 @@ package cli
 import (
 	"bytes"
 	"context"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"github.com/ginden/timertab/internal/config"
+	"github.com/ginden/timertab/internal/systemd"
 )
 
 func TestImportCommandReadsFromStdinAndProducesConfig(t *testing.T) {
@@ -642,5 +648,65 @@ func TestMergeImportedJobsTreatsShellShorthandAndExplicitShellArgvAsDuplicates(t
 
 	if merged.Added != 0 || merged.Skipped != 1 {
 		t.Fatalf("merge result = %#v, want explicit shell argv treated as duplicate shorthand", merged)
+	}
+}
+
+func TestImportCrontabKeepsJobsWithLongComments(t *testing.T) {
+	exact := strings.Repeat("a", 119) + "ż"
+	long := strings.Repeat("b", 119) + "żź"
+	input := strings.Join([]string{
+		"# " + exact,
+		"@daily /bin/exact",
+		"# " + long,
+		"FOO=bar",
+		"# " + long,
+		"@hourly /bin/long",
+		"# neighbour",
+		"@weekly /bin/neighbour",
+	}, "\n")
+
+	cfg, warnings, err := importCrontab(input)
+	if err != nil {
+		t.Fatalf("importCrontab error = %v", err)
+	}
+	if len(cfg.Jobs) != 3 {
+		t.Fatalf("jobs = %d, want 3 (warnings: %v)", len(cfg.Jobs), warnings)
+	}
+	if cfg.Jobs[0].Name != exact {
+		t.Errorf("jobs[0].name = %q, want the 120-character comment unchanged", cfg.Jobs[0].Name)
+	}
+
+	truncated := cfg.Jobs[1]
+	if want := strings.Repeat("b", 119) + "…"; truncated.Name != want {
+		t.Errorf("jobs[1].name = %q, want %q", truncated.Name, want)
+	}
+	if truncated.Run.Display() != "/bin/long" || truncated.When[0] != "@hourly" || truncated.Env["FOO"] != "bar" {
+		t.Errorf("jobs[1] = %+v, want command, schedule and env preserved", truncated)
+	}
+	if cfg.Jobs[2].Name != "neighbour" {
+		t.Errorf("jobs[2].name = %q, want its own annotation", cfg.Jobs[2].Name)
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "line 6:") || !strings.Contains(warnings[0], "truncated") {
+		t.Errorf("warnings = %v, want one truncation warning for line 6", warnings)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("imported config does not validate: %v", err)
+	}
+
+	outputDir := t.TempDir()
+	cmd := &cobra.Command{}
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	if err := renderBundle(cmd, cfg, warnings, outputDir, 1000); err != nil {
+		t.Fatalf("renderBundle error = %v", err)
+	}
+	units, err := systemd.RenderJobUnits(1000, cfg.EffectiveInstanceID(), truncated)
+	if err != nil {
+		t.Fatalf("RenderJobUnits error = %v", err)
+	}
+	for _, name := range []string{units.ServiceName, units.TimerName} {
+		if _, err := os.Stat(filepath.Join(outputDir, name)); err != nil {
+			t.Errorf("rendered unit %s: %v", name, err)
+		}
 	}
 }

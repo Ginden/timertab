@@ -367,9 +367,12 @@ func preferredGeneratedID(job Job) string {
 	return ""
 }
 
+// MaxNameLength is the longest job name, in characters, that validation accepts.
+const MaxNameLength = 120
+
 func validateJob(job Job) error {
-	if utf8.RuneCountInString(job.Name) > 120 {
-		return fmt.Errorf("name must be at most 120 characters")
+	if utf8.RuneCountInString(job.Name) > MaxNameLength {
+		return fmt.Errorf("name must be at most %d characters", MaxNameLength)
 	}
 	if job.ID != "" && !validID.MatchString(job.ID) {
 		return fmt.Errorf("id must match %s", validID.String())

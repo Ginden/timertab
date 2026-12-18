@@ -443,6 +443,7 @@ Output modes:
 Import behavior:
 
 - Converts supported cron entries into timertab jobs.
+- Uses a comment line directly above an entry as its `name`; comments longer than 120 characters are truncated with a warning.
 - Carries over supported environment variables into `env`.
 - Ignores unsupported global variables such as `MAILTO` and `SHELL` with warnings.
 - Strips cron `%` stdin syntax and inline shell comments with warnings.
