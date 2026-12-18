@@ -282,30 +282,40 @@ func unescapeCronLiteralPercent(command string) string {
 	return strings.ReplaceAll(command, `\%`, `%`)
 }
 
-// stripInlineComment removes a trailing bash inline comment (space followed by #)
-// from a command, respecting single- and double-quoted strings and backslash escaping.
-// Returns (cleaned command, stripped comment). If no comment is found, comment is "".
+// stripInlineComment removes a trailing shell comment from a command. As in
+// sh, '#' starts a comment only at the beginning of a word: after whitespace
+// that is neither quoted nor backslash-escaped. Returns (cleaned command,
+// stripped comment). If no comment is found, comment is "".
 func stripInlineComment(command string) (string, string) {
 	inSingle := false
 	inDouble := false
+	afterBlank := false
+	// end is the length of the command up to its last character that is not
+	// an unquoted, unescaped blank, so escaped trailing spaces are kept.
+	end := 0
 	i := 0
 	for i < len(command) {
 		c := command[i]
 		// Backslash escaping: skip the next character when outside quotes or inside double quotes.
 		if c == '\\' && !inSingle && i+1 < len(command) {
+			afterBlank = false
 			i += 2
+			end = i
 			continue
 		}
-		if c == '\'' && !inDouble {
+		switch {
+		case c == '\'' && !inDouble:
 			inSingle = !inSingle
-		} else if c == '"' && !inSingle {
+		case c == '"' && !inSingle:
 			inDouble = !inDouble
-		} else if c == '#' && !inSingle && !inDouble {
-			if i > 0 && (command[i-1] == ' ' || command[i-1] == '\t') {
-				return strings.TrimRight(command[:i], " \t"), command[i:]
-			}
+		case c == '#' && !inSingle && !inDouble && afterBlank:
+			return command[:end], command[i:]
 		}
+		afterBlank = !inSingle && !inDouble && (c == ' ' || c == '\t')
 		i++
+		if !afterBlank {
+			end = i
+		}
 	}
 	return command, ""
 }

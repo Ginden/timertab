@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -154,6 +155,11 @@ func TestStripInlineComment(t *testing.T) {
 		{"/cmd\t# tab before hash", "/cmd", "# tab before hash"},
 		{"echo $# args", "echo $# args", ""},
 		{`echo "quoted \" # not a comment"`, `echo "quoted \" # not a comment"`, ""},
+		{`/bin/echo a\ #b`, `/bin/echo a\ #b`, ""},
+		{`echo \#b`, `echo \#b`, ""},
+		{`echo '#x' "#y"`, `echo '#x' "#y"`, ""},
+		{`echo a\  # real`, `echo a\ `, "# real"},
+		{`echo 'a b' # real`, `echo 'a b'`, "# real"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {
@@ -832,5 +838,29 @@ func TestImportInteractiveChecksBaselineBeforeSaving(t *testing.T) {
 	}
 	if len(applied) != 1 {
 		t.Fatalf("duplicate import reconciled again: %v", applied)
+	}
+}
+
+func TestImportCrontabPreservesEscapedHashArgument(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh not found")
+	}
+	cfg, warnings, err := importCrontab("@daily /bin/echo a\\ #b\n@daily /bin/echo c # trailing note\n")
+	if err != nil {
+		t.Fatalf("importCrontab error = %v", err)
+	}
+	if len(cfg.Jobs) != 2 {
+		t.Fatalf("jobs = %d, want 2", len(cfg.Jobs))
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "line 2:") || !strings.Contains(warnings[0], "# trailing note") {
+		t.Fatalf("warnings = %v, want a single comment warning for line 2", warnings)
+	}
+
+	out, err := exec.Command("sh", "-c", cfg.Jobs[0].Run.Display()).Output()
+	if err != nil {
+		t.Fatalf("run imported command: %v", err)
+	}
+	if string(out) != "a #b\n" {
+		t.Fatalf("imported command printed %q, want %q", out, "a #b\n")
 	}
 }
