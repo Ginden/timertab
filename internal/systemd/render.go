@@ -5,7 +5,9 @@ import (
 	"encoding/hex"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/ginden/timertab/internal/config"
@@ -150,9 +152,9 @@ func renderTimerContent(targetUID uint32, instanceID string, job config.Job, ser
 	if job.Persistent != nil && *job.Persistent {
 		b.WriteString("Persistent=true\n")
 	}
-	if strings.TrimSpace(job.Jitter) != "" {
+	if jitter, err := config.ParseJitter(job.Jitter); err == nil && jitter > 0 {
 		b.WriteString("RandomizedDelaySec=")
-		b.WriteString(strings.TrimSpace(job.Jitter))
+		b.WriteString(formatTimespan(jitter))
 		b.WriteString("\n")
 	}
 	appendRawDirectives(&b, job.Systemd, true)
@@ -426,4 +428,30 @@ func systemdPath(value string) string {
 	}
 
 	return b.String()
+}
+
+// formatTimespan renders a positive duration in systemd.time(7) timespan syntax,
+// e.g. "1h 30min" or "1s 500ms". Go spellings such as "5000000000ns" are not
+// accepted by systemd, so the original text is never emitted directly.
+func formatTimespan(d time.Duration) string {
+	units := []struct {
+		size time.Duration
+		name string
+	}{
+		{time.Hour, "h"},
+		{time.Minute, "min"},
+		{time.Second, "s"},
+		{time.Millisecond, "ms"},
+		{time.Microsecond, "us"},
+	}
+
+	parts := make([]string, 0, len(units))
+	for _, unit := range units {
+		if count := d / unit.size; count > 0 {
+			parts = append(parts, strconv.FormatInt(int64(count), 10)+unit.name)
+			d -= count * unit.size
+		}
+	}
+
+	return strings.Join(parts, " ")
 }

@@ -299,6 +299,25 @@ func TestLoadFromBytesRejectsInvalidJitter(t *testing.T) {
 	}
 }
 
+func TestValidateJitterBoundaries(t *testing.T) {
+	cases := map[string]string{
+		"0s":     "greater than 0",
+		"-5m":    "greater than 0",
+		"1500ns": "whole number of microseconds",
+	}
+	for jitter, wantErr := range cases {
+		err := validateJitter(jitter)
+		if err == nil || !strings.Contains(err.Error(), wantErr) {
+			t.Errorf("validateJitter(%q) = %v, want error containing %q", jitter, err, wantErr)
+		}
+	}
+	for _, jitter := range []string{"5m", "1.5s", "5000000000ns", "250us"} {
+		if err := validateJitter(jitter); err != nil {
+			t.Errorf("validateJitter(%q) = %v, want nil", jitter, err)
+		}
+	}
+}
+
 func TestLoadFromBytesSchemaValidLimits(t *testing.T) {
 	input := strings.Join([]string{
 		"version: 1",

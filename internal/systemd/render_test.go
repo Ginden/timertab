@@ -1,7 +1,9 @@
 package systemd
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -229,21 +231,46 @@ func TestRenderJobUnitsOmitsPersistentByDefault(t *testing.T) {
 	}
 }
 
-func TestRenderJobUnitsIncludesRandomizedDelaySecWhenJitterIsSet(t *testing.T) {
+func TestRenderJobUnitsRendersJitterAsSystemdTimespan(t *testing.T) {
 	t.Parallel()
 
-	units, err := RenderJobUnits(1000, config.DefaultInstanceID, config.Job{
-		ID:     "jitter-job",
-		When:   config.ScheduleList{"@daily"},
-		Run:    config.ShellCommand("echo hi"),
-		Jitter: "5m",
-	})
-	if err != nil {
-		t.Fatalf("RenderJobUnits() error = %v", err)
+	cases := []struct {
+		jitter string
+		want   string
+		micros int64
+	}{
+		{"5m", "5min", 300_000_000},
+		{"1h", "1h", 3_600_000_000},
+		{"5000000000ns", "5s", 5_000_000},
+		{"1.5s", "1s 500ms", 1_500_000},
+		{"1h30m0.000250s", "1h 30min 250us", 5_400_000_250},
 	}
 
-	if !strings.Contains(units.TimerContent, "RandomizedDelaySec=5m\n") {
-		t.Fatalf("TimerContent missing RandomizedDelaySec=5m:\n%s", units.TimerContent)
+	_, analyzeErr := exec.LookPath("systemd-analyze")
+	for _, tc := range cases {
+		units, err := RenderJobUnits(1000, config.DefaultInstanceID, config.Job{
+			ID:     "jitter-job",
+			When:   config.ScheduleList{"@daily"},
+			Run:    config.ShellCommand("echo hi"),
+			Jitter: tc.jitter,
+		})
+		if err != nil {
+			t.Fatalf("RenderJobUnits(%q) error = %v", tc.jitter, err)
+		}
+		if !strings.Contains(units.TimerContent, "RandomizedDelaySec="+tc.want+"\n") {
+			t.Fatalf("jitter %q: TimerContent missing RandomizedDelaySec=%s:\n%s", tc.jitter, tc.want, units.TimerContent)
+		}
+
+		if analyzeErr != nil {
+			continue
+		}
+		output, err := exec.Command("systemd-analyze", "timespan", tc.want).CombinedOutput()
+		if err != nil {
+			t.Fatalf("systemd-analyze timespan %q failed: %v\n%s", tc.want, err, output)
+		}
+		if want := fmt.Sprintf("μs: %d\n", tc.micros); !strings.Contains(string(output), want) {
+			t.Fatalf("systemd-analyze timespan %q = %s, want %s", tc.want, output, want)
+		}
 	}
 }
 

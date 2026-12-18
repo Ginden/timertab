@@ -422,20 +422,30 @@ func validateJob(job Job) error {
 }
 
 func validateJitter(value string) error {
+	_, err := ParseJitter(value)
+	return err
+}
+
+// ParseJitter parses a jitter value. An empty value yields zero. Accepted values
+// are positive whole numbers of microseconds, the precision of systemd timers.
+func ParseJitter(value string) (time.Duration, error) {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
-		return nil
+		return 0, nil
 	}
 
 	duration, err := time.ParseDuration(trimmed)
 	if err != nil {
-		return fmt.Errorf("must be a valid duration such as \"5m\": %w", err)
+		return 0, fmt.Errorf("must be a valid duration such as \"5m\": %w", err)
 	}
 	if duration <= 0 {
-		return fmt.Errorf("must be greater than 0")
+		return 0, fmt.Errorf("must be greater than 0")
+	}
+	if duration%time.Microsecond != 0 {
+		return 0, fmt.Errorf("must be a whole number of microseconds, the precision of systemd timers")
 	}
 
-	return nil
+	return duration, nil
 }
 
 func validateLimits(limits *Limits) error {

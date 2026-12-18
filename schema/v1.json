@@ -247,7 +247,7 @@
         "jitter": {
           "type": "string",
           "minLength": 1,
-          "description": "Random delay added before each run to spread load (e.g. '5m', '1h'). Maps to systemd RandomizedDelaySec= directive."
+          "description": "Random delay added before each run to spread load (Go duration such as '5m', '1h' or '1.5s', in whole microseconds). Rendered to systemd RandomizedDelaySec= timespan syntax."
         },
         "limits": {
           "$ref": "#/$defs/limits",
