@@ -14,11 +14,14 @@ Basic commands:
 No install needed. Pipe your crontab in, get rendered systemd units out:
 
 ```bash
+mkdir -p output
 crontab -l |
   docker run --network none --rm -i -v "$PWD/output:/output" ghcr.io/ginden/timertab-import
 ```
 
-Open `output` folder, inspect YAML & systemd timers and services.
+Open `output` folder, inspect YAML & systemd timers and services. Files are private to the
+owner of `output` because they contain your crontab's commands and environment values;
+share a reviewed bundle explicitly, e.g. `chmod -R go+rX output`.
 
 ## Cool features
 
@@ -205,6 +208,7 @@ crontab -l |
 If you want the same review flow without installing `timertab` locally, use the published container image:
 
 ```bash
+mkdir -p output
 crontab -l |
   docker run --network none --rm -i -v "$PWD/output:/output" ghcr.io/ginden/timertab-import
 ```

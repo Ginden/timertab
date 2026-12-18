@@ -497,6 +497,21 @@ Files written:
 - one `.service` file per imported job
 - one `.timer` file per imported job
 - `REPORT.md`
+- `.timertab-bundle`, the list of files written by this render
+
+Refresh and permissions:
+
+- Every file is written with mode `0600`, owned by the invoking user, because the bundle contains
+  imported commands and environment values. When `render` runs as root (for example in a rootful
+  Docker container) into a directory owned by another user, the files are owned by that user.
+  A newly created output directory gets mode `0700`; an existing directory keeps its permissions.
+- Share a reviewed bundle explicitly, for example with `chmod -R go+rX <dir>`.
+- Rendering again into the same directory replaces the bundle: unit files listed in the previous
+  `.timertab-bundle` but not part of the new bundle are removed. Other files are never touched.
+- All destinations are checked and all content is staged before anything is replaced. If a
+  destination is a symlink, a directory, or a unit file timertab did not render, `render` fails
+  and leaves the previous bundle unchanged.
+- Files are replaced inside the output directory, so it works when the directory is a bind mount.
 
 Flags:
 

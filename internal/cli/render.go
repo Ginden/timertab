@@ -2,7 +2,6 @@ package cli
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -32,8 +31,13 @@ the generated timertab.yaml source, and a human-readable report.
 This command never touches live systemd unit directories or calls systemctl.
 It works without systemd installed at all.
 
+Bundle files are private (0600) because they contain imported commands and
+environment values. Rerendering into the same directory replaces the previous
+bundle and removes its obsolete unit files; other files are left alone.
+
 Example (Docker):
-  crontab -l | docker run --rm -i -v "$PWD/output:/output" ghcr.io/ginden/timertab-import`,
+  mkdir -p output
+  crontab -l | docker run --network none --rm -i -v "$PWD/output:/output" ghcr.io/ginden/timertab-import`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			rawCrontab, err := loadCrontabInput(cmd.Context(), cmd.InOrStdin(), fromStdin)
@@ -58,26 +62,16 @@ Example (Docker):
 }
 
 func renderBundle(cmd *cobra.Command, cfg *config.File, importWarnings []string, outputDir string, uid uint32) error {
-	if err := os.MkdirAll(outputDir, 0o755); err != nil {
-		return fmt.Errorf("create output directory: %w", err)
-	}
-
 	instanceID := cfg.EffectiveInstanceID()
 
-	// Write timertab.yaml
 	yamlBytes, err := cfg.MarshalYAML()
 	if err != nil {
 		return fmt.Errorf("marshal yaml: %w", err)
 	}
-	yamlPath := filepath.Join(outputDir, "timertab.yaml")
-	if err := os.WriteFile(yamlPath, yamlBytes, 0o644); err != nil {
-		return err
-	}
 
-	// Render and write unit files
 	rendered := make([]renderedJob, 0, len(cfg.Jobs))
 	var renderWarnings []string
-
+	files := make([]bundleFile, 0, len(cfg.Jobs)*2+2)
 	for idx, job := range cfg.Jobs {
 		units, err := systemd.RenderJobUnits(uid, instanceID, job)
 		if err != nil {
@@ -85,22 +79,18 @@ func renderBundle(cmd *cobra.Command, cfg *config.File, importWarnings []string,
 			continue
 		}
 		rendered = append(rendered, renderedJob{job: job, units: units})
-
-		servicePath := filepath.Join(outputDir, units.ServiceName)
-		if err := os.WriteFile(servicePath, []byte(units.ServiceContent), 0o644); err != nil {
-			return err
-		}
-
-		timerPath := filepath.Join(outputDir, units.TimerName)
-		if err := os.WriteFile(timerPath, []byte(units.TimerContent), 0o644); err != nil {
-			return err
-		}
+		files = append(files,
+			bundleFile{name: units.ServiceName, content: []byte(units.ServiceContent)},
+			bundleFile{name: units.TimerName, content: []byte(units.TimerContent)},
+		)
 	}
 
-	// Generate and write report
 	report := buildRenderReport(cfg, rendered, importWarnings, renderWarnings, uid, instanceID)
-	reportPath := filepath.Join(outputDir, "REPORT.md")
-	if err := os.WriteFile(reportPath, []byte(report), 0o644); err != nil {
+	files = append(files,
+		bundleFile{name: "timertab.yaml", content: yamlBytes},
+		bundleFile{name: "REPORT.md", content: []byte(report)},
+	)
+	if err := writeBundle(outputDir, files); err != nil {
 		return err
 	}
 
@@ -159,6 +149,8 @@ func buildRenderReport(
 	b.WriteString("- `timertab.yaml` — YAML source used to render units\n")
 	b.WriteString("- One `.service` and one `.timer` file per imported job (see job sections above for exact filenames)\n")
 	b.WriteString("- `REPORT.md` — this report\n")
+	b.WriteString("- `.timertab-bundle` — list of the files above, used to remove obsolete units on the next render\n")
+	b.WriteString("\nFiles are private to their owner because they contain imported commands and environment values. After reviewing, share them explicitly if needed, for example `chmod -R go+rX <dir>`.\n")
 	b.WriteString("\n")
 
 	// Warnings
