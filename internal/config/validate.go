@@ -318,7 +318,7 @@ func (f *File) NormalizeIDs() error {
 		}
 	}
 
-	ambiguous := ambiguousPreferredIDs(f.Jobs)
+	ambiguous := ambiguousReadableIDs(f.Jobs, seen)
 	for idx := range f.Jobs {
 		job := &f.Jobs[idx]
 		if job.ID != "" {
@@ -334,37 +334,62 @@ func (f *File) NormalizeIDs() error {
 	return nil
 }
 
-// ambiguousPreferredIDs finds the readable IDs that more than one job would want.
-// Those jobs all get a digest suffix instead, so that which job keeps the short
-// name does not depend on the order they happen to appear in the file.
-func ambiguousPreferredIDs(jobs []Job) map[string]struct{} {
-	counts := make(map[string]int, len(jobs))
+// ambiguousReadableIDs finds the readable IDs that more than one job would
+// actually end up claiming. Those jobs all get a digest suffix instead, so that
+// which job keeps the short name does not depend on the order they appear in.
+//
+// A job claims its first readable candidate (name slug, then a descriptive
+// command slug) that is neither reserved by an explicit ID nor contested.
+// Contesting one slug can push jobs onto their next candidate and create new
+// collisions there, so claims are recomputed until no new slug is contested.
+// The result depends only on the set of jobs, never on their order.
+func ambiguousReadableIDs(jobs []Job, reserved map[string]struct{}) map[string]struct{} {
+	candidates := make([][]string, 0, len(jobs))
 	for _, job := range jobs {
 		if job.ID != "" {
 			continue
 		}
-		if preferred := preferredGeneratedID(job); preferred != "" {
-			counts[preferred]++
-		}
+		candidates = append(candidates, readableGeneratedIDs(job))
 	}
 
 	ambiguous := make(map[string]struct{})
-	for candidate, count := range counts {
-		if count > 1 {
-			ambiguous[candidate] = struct{}{}
+	for {
+		claims := make(map[string]int, len(candidates))
+		for _, list := range candidates {
+			for _, candidate := range list {
+				_, taken := reserved[candidate]
+				_, contested := ambiguous[candidate]
+				if !taken && !contested {
+					claims[candidate]++
+					break
+				}
+			}
+		}
+
+		changed := false
+		for candidate, count := range claims {
+			if count > 1 {
+				ambiguous[candidate] = struct{}{}
+				changed = true
+			}
+		}
+		if !changed {
+			return ambiguous
 		}
 	}
-	return ambiguous
 }
 
-func preferredGeneratedID(job Job) string {
+// readableGeneratedIDs lists the digest-free IDs a job may receive, most
+// descriptive first.
+func readableGeneratedIDs(job Job) []string {
+	out := make([]string, 0, 2)
 	if slug := slugify(job.Name); slug != "" {
-		return slug
+		out = append(out, slug)
 	}
-	if slug, weak := runSlug(job.Run); slug != "" && !weak {
-		return slug
+	if slug, weak := runSlug(job.Run); slug != "" && !weak && (len(out) == 0 || out[0] != slug) {
+		out = append(out, slug)
 	}
-	return ""
+	return out
 }
 
 // MaxNameLength is the longest job name, in characters, that validation accepts.

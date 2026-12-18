@@ -204,3 +204,78 @@ func TestGeneratedIDIsValid(t *testing.T) {
 		})
 	}
 }
+
+// idsByCommand normalizes jobs in the given order and maps each command to its ID.
+func idsByCommand(t *testing.T, jobs []Job) map[string]string {
+	t.Helper()
+	cfg := File{Version: 1, Jobs: append([]Job(nil), jobs...)}
+	if err := cfg.NormalizeIDs(); err != nil {
+		t.Fatalf("NormalizeIDs() error = %v", err)
+	}
+	out := make(map[string]string, len(cfg.Jobs))
+	for _, job := range cfg.Jobs {
+		out[job.Run.Display()] = job.ID
+	}
+	return out
+}
+
+func assertOrderIndependentIDs(t *testing.T, jobs []Job) map[string]string {
+	t.Helper()
+	want := idsByCommand(t, jobs)
+	reversed := make([]Job, len(jobs))
+	for i, job := range jobs {
+		reversed[len(jobs)-1-i] = job
+	}
+	got := idsByCommand(t, reversed)
+	for command, id := range want {
+		if got[command] != id {
+			t.Fatalf("reordering changed the id of %q: %q -> %q (all: %v vs %v)", command, id, got[command], want, got)
+		}
+	}
+	return want
+}
+
+func TestGeneratedIDsStayStableWhenFallbackSlugsCollide(t *testing.T) {
+	ids := assertOrderIndependentIDs(t, []Job{
+		{Name: "archive", When: ScheduleList{"@daily"}, Run: ShellCommand("/opt/backup /srv/alpha")},
+		{Name: "archive", When: ScheduleList{"@daily"}, Run: ShellCommand("/opt/backup /srv/beta")},
+	})
+	for command, id := range ids {
+		if id == "backup" || id == "archive" {
+			t.Fatalf("%q got contested readable id %q", command, id)
+		}
+	}
+}
+
+func TestGeneratedIDsResolvePreferredAgainstFallbackCollisions(t *testing.T) {
+	// The named job never reaches its "backup" fallback, so the unnamed job keeps it.
+	ids := assertOrderIndependentIDs(t, []Job{
+		{Name: "deploy", When: ScheduleList{"@daily"}, Run: ShellCommand("/opt/backup /srv/alpha")},
+		{When: ScheduleList{"@daily"}, Run: ShellCommand("/opt/backup /srv/beta")},
+	})
+	if ids["/opt/backup /srv/alpha"] != "deploy" || ids["/opt/backup /srv/beta"] != "backup" {
+		t.Fatalf("ids = %v, want uncontested readable ids deploy and backup", ids)
+	}
+
+	// Here one job's preferred slug is another's only readable candidate.
+	ids = assertOrderIndependentIDs(t, []Job{
+		{Name: "backup", When: ScheduleList{"@daily"}, Run: ShellCommand("/opt/archive-db")},
+		{When: ScheduleList{"@daily"}, Run: ShellCommand("/opt/backup")},
+	})
+	if ids["/opt/archive-db"] != "archive-db" {
+		t.Fatalf("ids = %v, want the named job to fall back to its command slug", ids)
+	}
+	if id := ids["/opt/backup"]; !regexp.MustCompile(`^backup-[0-9a-f]{6}$`).MatchString(id) {
+		t.Fatalf("ids = %v, want the contested slug disambiguated by digest", ids)
+	}
+}
+
+func TestGeneratedIDsYieldToLaterExplicitID(t *testing.T) {
+	ids := assertOrderIndependentIDs(t, []Job{
+		{When: ScheduleList{"@daily"}, Run: ShellCommand("/opt/backup /srv/alpha")},
+		{ID: "backup", When: ScheduleList{"@daily"}, Run: ShellCommand("/opt/other")},
+	})
+	if ids["/opt/other"] != "backup" || ids["/opt/backup /srv/alpha"] == "backup" {
+		t.Fatalf("ids = %v, want the explicit id kept by its job", ids)
+	}
+}

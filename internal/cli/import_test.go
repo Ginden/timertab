@@ -864,3 +864,34 @@ func TestImportCrontabPreservesEscapedHashArgument(t *testing.T) {
 		t.Fatalf("imported command printed %q, want %q", out, "a #b\n")
 	}
 }
+
+func TestImportCrontabUnitNamesIgnoreEntryOrder(t *testing.T) {
+	alpha := "# archive\n@daily /opt/backup /srv/alpha\n"
+	beta := "# archive\n@daily /opt/backup /srv/beta\n"
+
+	unitsByCommand := func(input string) map[string]string {
+		cfg, _, err := importCrontab(input)
+		if err != nil {
+			t.Fatalf("importCrontab error = %v", err)
+		}
+		out := make(map[string]string, len(cfg.Jobs))
+		for _, job := range cfg.Jobs {
+			units, err := systemd.RenderJobUnits(1000, cfg.EffectiveInstanceID(), job)
+			if err != nil {
+				t.Fatalf("RenderJobUnits error = %v", err)
+			}
+			out[job.Run.Display()] = units.ServiceName + " " + units.TimerName
+		}
+		return out
+	}
+
+	forward, reversed := unitsByCommand(alpha+beta), unitsByCommand(beta+alpha)
+	if len(forward) != 2 {
+		t.Fatalf("units = %v, want two jobs", forward)
+	}
+	for command, names := range forward {
+		if reversed[command] != names {
+			t.Fatalf("%q: units %q in one order, %q in the other", command, names, reversed[command])
+		}
+	}
+}

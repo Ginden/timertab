@@ -96,6 +96,12 @@ The command slug reduces `run` to the program that matters:
 - commands containing shell syntax (pipelines, redirections, `$` expansion,
   globs, `&&`) are not slugged at all and fall through to the digest form
 
+A readable slug is contested when more than one job without an explicit ID would
+claim it as its first available readable candidate. A job reaches its command slug
+only when its name slug is reserved by an explicit ID or contested, and contested
+slugs are recomputed until stable, so the ID mapping does not depend on job order.
+Explicit IDs are reserved before any ID is generated.
+
 Generated IDs are persisted, so an existing job's ID never changes when this
 derivation is refined.
 
