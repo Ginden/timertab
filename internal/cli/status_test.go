@@ -115,16 +115,20 @@ func TestStatusCommandReportsMissingConfig(t *testing.T) {
 	resolveConfigPath = func(string) (string, error) { return cfgPath, nil }
 
 	stdout := &bytes.Buffer{}
+	stderr := &bytes.Buffer{}
 	cmd := NewRootCommand()
 	cmd.SetOut(stdout)
-	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetErr(stderr)
 	cmd.SetArgs([]string{"status"})
 
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("Execute() error = %v", err)
 	}
-	if got := stdout.String(); !strings.Contains(got, "# no timertab config found at "+cfgPath) {
-		t.Fatalf("stdout = %q, want missing-config message", got)
+	if got := stderr.String(); !strings.Contains(got, "# no timertab config found at "+cfgPath) {
+		t.Fatalf("stderr = %q, want missing-config message", got)
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("stdout = %q, want empty", stdout.String())
 	}
 }
 

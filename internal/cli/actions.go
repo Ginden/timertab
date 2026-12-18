@@ -28,7 +28,7 @@ func listConfig(cmd *cobra.Command, cfgPath string) error {
 	data, err := os.ReadFile(cfgPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			cmd.Println("# no timertab file found")
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "# no timertab file found")
 			return nil
 		}
 		return err
@@ -141,7 +141,7 @@ func editConfig(cmd *cobra.Command, cfgPath string, noApply, dryRun, noCommit bo
 		}
 
 		if noApply {
-			cmd.Printf("timertab: saved %s (no apply)\n", cfgPath)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "timertab: saved %s (no apply)\n", cfgPath)
 			if !noCommit {
 				maybeAutoCommitEditedConfig(cmd.Context(), cmd.ErrOrStderr(), cfgPath, beforeConfig, loaded, configChanged)
 			}
@@ -154,7 +154,7 @@ func editConfig(cmd *cobra.Command, cfgPath string, noApply, dryRun, noCommit bo
 			return err
 		}
 
-		cmd.Printf("timertab: saved %s\n", cfgPath)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "timertab: saved %s\n", cfgPath)
 		printApplyReport(cmd, report)
 
 		if !noCommit {
@@ -260,46 +260,46 @@ func parseConfigForAutoCommit(buf []byte) *config.File {
 
 func printDryRunReport(cmd *cobra.Command, report applyReport) {
 	for _, path := range report.Created {
-		cmd.Printf("would create %s\n", path)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "would create %s\n", path)
 	}
 	for _, path := range report.Modified {
-		cmd.Printf("would modify %s\n", path)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "would modify %s\n", path)
 	}
 	for _, path := range report.Deleted {
-		cmd.Printf("would delete %s\n", path)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "would delete %s\n", path)
 	}
 
-	cmd.Printf("summary: create=%d modify=%d delete=%d\n", len(report.Created), len(report.Modified), len(report.Deleted))
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "summary: create=%d modify=%d delete=%d\n", len(report.Created), len(report.Modified), len(report.Deleted))
 }
 
 func printApplyReport(cmd *cobra.Command, report applyReport) {
 	for _, path := range report.Created {
-		cmd.Printf("created %s\n", path)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "created %s\n", path)
 	}
 	for _, path := range report.Modified {
-		cmd.Printf("modified %s\n", path)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "modified %s\n", path)
 	}
 	for _, path := range report.Deleted {
-		cmd.Printf("deleted %s\n", path)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "deleted %s\n", path)
 	}
 	for _, unit := range report.DisabledTimers {
-		cmd.Printf("disabled %s\n", unit)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "disabled %s\n", unit)
 	}
 	for _, unit := range report.StoppedTimers {
-		cmd.Printf("stopped %s\n", unit)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "stopped %s\n", unit)
 	}
 	if report.ReloadedDaemon {
 		label := strings.TrimSpace(report.DaemonLabel)
 		if label == "" {
 			label = systemctl.UserScope.DaemonLabel()
 		}
-		cmd.Printf("reloaded %s\n", label)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "reloaded %s\n", label)
 	}
 	for _, unit := range report.EnabledTimers {
-		cmd.Printf("enabled %s\n", unit)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "enabled %s\n", unit)
 	}
 	for _, unit := range report.StartedTimers {
-		cmd.Printf("started %s\n", unit)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "started %s\n", unit)
 	}
 	for _, warning := range report.Warnings {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s %s\n", warningPrefix, warning)

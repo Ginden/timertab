@@ -74,7 +74,7 @@ func runApplyCommand(cmd *cobra.Command, cfgPath string, noCommit bool) error {
 		return err
 	}
 
-	cmd.Printf("timertab: applied %s\n", cfgPath)
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "timertab: applied %s\n", cfgPath)
 	printApplyReport(cmd, report)
 
 	if !noCommit {

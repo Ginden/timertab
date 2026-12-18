@@ -123,7 +123,7 @@ func collectDoctorRows(unitDir string, targetUID uint32, instanceID string, jobs
 
 func printDoctorRows(cmd *cobra.Command, rows []doctorRow) {
 	if len(rows) == 0 {
-		cmd.Println("No timertab unit files found for this UID.")
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "No timertab unit files found for this UID.")
 		return
 	}
 

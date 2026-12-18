@@ -61,7 +61,7 @@ func newTriggerCommand() *cobra.Command {
 				return fmt.Errorf("trigger service %q: %w", rendered.ServiceName, err)
 			}
 
-			cmd.Printf("triggered %s (%s)\n", jobID, rendered.ServiceName)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "triggered %s (%s)\n", jobID, rendered.ServiceName)
 			return nil
 		},
 	}

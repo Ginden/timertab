@@ -105,7 +105,7 @@ func renderBundle(cmd *cobra.Command, cfg *config.File, importWarnings []string,
 	}
 
 	// Print summary to stderr
-	cmd.Printf("rendered %d job(s) to %s\n", len(rendered), colorizeRenderOutputPath(cmd, outputDir))
+	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "rendered %d job(s) to %s\n", len(rendered), colorizeRenderOutputPath(cmd, outputDir))
 	for _, w := range importWarnings {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s %s\n", warningPrefix, w)
 	}
@@ -311,7 +311,7 @@ func truncateRunes(text string, max int) string {
 
 func colorizeRenderOutputPath(cmd *cobra.Command, path string) string {
 	display := displayCLIPath(path)
-	if !commandAllowsColor(cmd, cmd.OutOrStdout()) {
+	if !commandAllowsColor(cmd, cmd.ErrOrStderr()) {
 		return display
 	}
 	return "\x1b[1;36m" + display + "\x1b[0m"

@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"fmt"
+
 	"github.com/spf13/cobra"
 
 	"github.com/ginden/timertab/internal/config"
@@ -28,7 +30,7 @@ func newValidateCommand() *cobra.Command {
 				return err
 			}
 
-			cmd.Println("ok")
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), "ok")
 			return nil
 		},
 	}

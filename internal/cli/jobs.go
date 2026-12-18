@@ -103,12 +103,12 @@ func newEjectCommand() *cobra.Command {
 					return err
 				}
 
-				cmd.Printf("timertab: saved %s\n", cfgPath)
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "timertab: saved %s\n", cfgPath)
 				if serviceResult.Changed {
-					cmd.Printf("ejected %s\n", servicePath)
+					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "ejected %s\n", servicePath)
 				}
 				if timerResult.Changed {
-					cmd.Printf("ejected %s\n", timerPath)
+					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "ejected %s\n", timerPath)
 				}
 				if serviceResult.Missing {
 					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s unit file missing: %s\n", warningPrefix, servicePath)
@@ -116,7 +116,7 @@ func newEjectCommand() *cobra.Command {
 				if timerResult.Missing {
 					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s unit file missing: %s\n", warningPrefix, timerPath)
 				}
-				cmd.Println("timertab: ejected units are still installed and may keep running; use `timertab rm` to delete a job and prune its units")
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s ejected units are still installed and may keep running; use `timertab rm` to delete a job and prune its units\n", warningPrefix)
 
 				if !noCommit {
 					maybeAutoCommitConfig(cmd.Context(), cmd.ErrOrStderr(), cfgPath, loaded, "timertab: eject job "+jobID)
@@ -210,17 +210,17 @@ func newAdoptCommand() *cobra.Command {
 					return err
 				}
 				if serviceChange.Changed {
-					cmd.Printf("adopted %s\n", servicePath)
+					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "adopted %s\n", servicePath)
 				}
 				if timerChange.Changed {
-					cmd.Printf("adopted %s\n", timerPath)
+					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "adopted %s\n", timerPath)
 				}
 				if !serviceChange.Changed && !timerChange.Changed {
-					cmd.Println("timertab: units already carry timertab management markers")
+					_, _ = fmt.Fprintln(cmd.OutOrStdout(), "timertab: units already carry timertab management markers")
 				}
 
 				if noApply {
-					cmd.Println("timertab: adopted markers (no apply)")
+					_, _ = fmt.Fprintln(cmd.OutOrStdout(), "timertab: adopted markers (no apply)")
 					return nil
 				}
 

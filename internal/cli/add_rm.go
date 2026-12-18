@@ -74,13 +74,13 @@ func newAddCommand() *cobra.Command {
 				}
 
 				if noApply {
-					cmd.Printf("timertab: saved %s (no apply)\n", cfgPath)
+					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "timertab: saved %s (no apply)\n", cfgPath)
 				} else {
 					report, err := runSystemctlApply(cmd.Context(), loaded)
 					if err != nil {
 						return err
 					}
-					cmd.Printf("timertab: saved %s\n", cfgPath)
+					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "timertab: saved %s\n", cfgPath)
 					printApplyReport(cmd, report)
 				}
 
@@ -166,13 +166,13 @@ func newRemoveCommand() *cobra.Command {
 				}
 
 				if noApply {
-					cmd.Printf("timertab: saved %s (no apply)\n", cfgPath)
+					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "timertab: saved %s (no apply)\n", cfgPath)
 				} else {
 					report, err := runSystemctlApply(cmd.Context(), loaded)
 					if err != nil {
 						return err
 					}
-					cmd.Printf("timertab: saved %s\n", cfgPath)
+					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "timertab: saved %s\n", cfgPath)
 					printApplyReport(cmd, report)
 				}
 

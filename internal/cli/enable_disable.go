@@ -94,7 +94,7 @@ func runSetEnabledCommand(cmd *cobra.Command, cfgPath, jobID, use string, enable
 		return err
 	}
 
-	cmd.Printf("timertab: saved %s\n", cfgPath)
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "timertab: saved %s\n", cfgPath)
 	printApplyReport(cmd, report)
 
 	if !noCommit {

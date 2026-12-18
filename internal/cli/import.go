@@ -319,7 +319,7 @@ func importDryRun(cmd *cobra.Command, cfgPath string, imported *config.File) err
 
 	merged := mergeImportedJobs(existing.Jobs, imported.Jobs)
 
-	cmd.Printf("would merge %d new job(s) into %s (currently %d job(s), skipping %d duplicate import job(s)):\n",
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "would merge %d new job(s) into %s (currently %d job(s), skipping %d duplicate import job(s)):\n",
 		merged.Added, cfgPath, len(existing.Jobs), merged.Skipped)
 	for _, job := range merged.AddedJobs {
 		name := job.Name
@@ -330,7 +330,7 @@ func importDryRun(cmd *cobra.Command, cfgPath string, imported *config.File) err
 		if len(job.When) > 0 {
 			schedule = job.When[0]
 		}
-		cmd.Printf("  + %-30s  %-20s  %s\n", name, schedule, job.Run.Display())
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  + %-30s  %-20s  %s\n", name, schedule, job.Run.Display())
 	}
 
 	return nil
@@ -406,7 +406,7 @@ func importInteractive(cmd *cobra.Command, cfgPath string, imported *config.File
 	}
 
 	if len(editedConfig.Jobs) == 0 {
-		cmd.Println("timertab: no jobs to import")
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "timertab: no jobs to import")
 		return nil
 	}
 
@@ -424,7 +424,7 @@ func importInteractive(cmd *cobra.Command, cfgPath string, imported *config.File
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%s skipped %d duplicate import job(s)\n", warningPrefix, merged.Skipped)
 	}
 	if merged.Added == 0 {
-		cmd.Println("timertab: no new jobs to import")
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), "timertab: no new jobs to import")
 		return nil
 	}
 
@@ -441,7 +441,7 @@ func importInteractive(cmd *cobra.Command, cfgPath string, imported *config.File
 	}
 
 	if noApply {
-		cmd.Printf("timertab: saved %s (no apply)\n", cfgPath)
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "timertab: saved %s (no apply)\n", cfgPath)
 		if !noCommit {
 			message := fmt.Sprintf("timertab: import %d job(s)", merged.Added)
 			maybeAutoCommitConfig(cmd.Context(), cmd.ErrOrStderr(), cfgPath, existing, message)
@@ -458,7 +458,7 @@ func importInteractive(cmd *cobra.Command, cfgPath string, imported *config.File
 		return err
 	}
 
-	cmd.Printf("timertab: saved %s\n", cfgPath)
+	_, _ = fmt.Fprintf(cmd.OutOrStdout(), "timertab: saved %s\n", cfgPath)
 	printApplyReport(cmd, report)
 
 	if !noCommit {

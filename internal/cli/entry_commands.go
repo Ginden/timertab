@@ -91,7 +91,7 @@ func newPrintPathCommand() *cobra.Command {
 				return err
 			}
 
-			cmd.Println(cfgPath)
+			_, _ = fmt.Fprintln(cmd.OutOrStdout(), cfgPath)
 			return nil
 		},
 	}

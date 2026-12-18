@@ -86,6 +86,10 @@ func newStatusCommand() *cobra.Command {
 			return completeJobIDs(overridePath, toComplete)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 0 && outputJSON {
+				return fmt.Errorf("--json is only supported for summary status")
+			}
+
 			cfgPath, err := resolveConfigPath(overridePath)
 			if err != nil {
 				return err
@@ -94,7 +98,10 @@ func newStatusCommand() *cobra.Command {
 			loaded, err := config.LoadFromFile(cfgPath)
 			if err != nil {
 				if errors.Is(err, os.ErrNotExist) {
-					cmd.Printf("# no timertab config found at %s\n", cfgPath)
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "# no timertab config found at %s\n", cfgPath)
+					if outputJSON {
+						return printStatusJSON(cmd, []statusRow{})
+					}
 					return nil
 				}
 				return err
@@ -123,10 +130,6 @@ func newStatusCommand() *cobra.Command {
 
 				printStatusTable(cmd, rows)
 				return nil
-			}
-
-			if outputJSON {
-				return fmt.Errorf("--json is only supported for summary status")
 			}
 
 			jobID := strings.TrimSpace(args[0])

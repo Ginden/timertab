@@ -23,6 +23,11 @@ Verbosity:
 - `-vv` also prints lower-level reconcile/apply phases such as rendering desired units, scanning existing unit files, and applying systemd manager operations.
 - `-vvv` is reserved for future debug-level diagnostics.
 
+Output streams:
+
+- Command results go to stdout: paths, `ok` from `validate`, diff plans, status, JSON, and apply/save reports.
+- Warnings, errors, notices such as a missing config, progress lines, and the `render` summary go to stderr.
+
 Color:
 
 - `--color=auto` colorizes terminal output and disables color when stdout is redirected.
@@ -243,7 +248,8 @@ Summary mode:
 - `timertab status` prints one row per configured job.
 - Columns are `id`, `last_run`, `next_trigger`, and `result`.
 - `result` is normalized to `pass`, `fail`, `never ran`, or `unknown`.
-- `--json` is only supported in summary mode.
+- `--json` is only supported in summary mode; `status <id> --json` fails even when the config is missing.
+- When the config file is missing, a notice goes to stderr; with `--json`, stdout still carries `{"jobs":[]}`.
 - Units with `LoadState=not-found` are treated as missing, including when `systemctl show` exits successfully.
 
 Detail mode:

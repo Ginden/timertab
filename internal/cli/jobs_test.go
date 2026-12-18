@@ -59,8 +59,9 @@ func TestEjectCommandRemovesJobAndManagedMarkers(t *testing.T) {
 
 	cmd := NewRootCommand()
 	stdout := &bytes.Buffer{}
+	stderr := &bytes.Buffer{}
 	cmd.SetOut(stdout)
-	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetErr(stderr)
 	cmd.SetArgs([]string{"eject", "demo", "--config", cfgPath})
 
 	if err := cmd.Execute(); err != nil {
@@ -95,8 +96,8 @@ func TestEjectCommandRemovesJobAndManagedMarkers(t *testing.T) {
 	if !strings.Contains(stdout.String(), "ejected "+timerPath+"\n") {
 		t.Fatalf("stdout missing timer ejected line, got:\n%s", stdout.String())
 	}
-	if !strings.Contains(stdout.String(), "may keep running") {
-		t.Fatalf("stdout missing still-running warning, got:\n%s", stdout.String())
+	if !strings.Contains(stderr.String(), "may keep running") {
+		t.Fatalf("stderr missing still-running warning, got:\n%s", stderr.String())
 	}
 }
 
